@@ -312,3 +312,40 @@ export const shiftChecks = pgTable(
   },
   (t) => [primaryKey({ columns: [t.shiftId, t.clientId] })],
 );
+
+// ---------- Supervisor check-ins with a case manager ----------
+
+// A supervisor's record of a check-in with a case manager: what they talked about and what comes next.
+// Both supervisors and that case manager can read it (shown on the case manager's Home).
+export const checkIns = pgTable(
+  "check_ins",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // The case manager the check-in was with.
+    memberId: uuid("member_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").notNull().references(() => users.id),
+    checkInDate: date("check_in_date").notNull(),
+    // What was discussed. May mention clients, so it is encrypted.
+    notesEnc: text("notes_enc").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+  },
+  (t) => [index("check_ins_member_idx").on(t.memberId)],
+);
+
+// Next action items agreed at a check-in. Either side can tick one off.
+export const checkInActions = pgTable(
+  "check_in_actions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    checkInId: uuid("check_in_id").notNull().references(() => checkIns.id, { onDelete: "cascade" }),
+    // Same as the check-in's memberId, so a case manager's open items are one lookup.
+    memberId: uuid("member_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    textEnc: text("text_enc").notNull(),
+    dueDate: date("due_date"),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    doneById: uuid("done_by_id").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("check_in_actions_member_idx").on(t.memberId), index("check_in_actions_check_in_idx").on(t.checkInId)],
+);

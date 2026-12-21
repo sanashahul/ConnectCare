@@ -1,0 +1,95 @@
+import { asc, desc, eq, inArray } from "drizzle-orm";
+import { z } from "zod";
+import { db, schema } from "@/db";
+import { decryptString } from "./crypto";
+import type { Actor } from "./access";
+import { MAX_ACTIONS } from "./check-in-limits";
+
+// Supervisor check-ins with a case manager: what was discussed and the next action items.
+
+/** Supervisors see everyone's check-ins; a case manager sees only their own. */
+export function canViewCheckIns(actor: Actor, memberId: string): boolean {
+  return actor.role === "supervisor" || (actor.role === "case_manager" && actor.id === memberId);
+}
+
+/** Either side can tick an action item off (or back on). */
+export const canCompleteAction = canViewCheckIns;
+
+const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+
+export const CheckInSchema = z.object({
+  checkInDate: z.string().regex(isoDate, "Pick the date of the check-in."),
+  notes: z.string().trim().min(1, "Write what you talked about.").max(10_000, "The notes are too long."),
+  actions: z
+    .array(
+      z.object({
+        text: z.string().trim().max(500, "An action item is too long (500 characters max)."),
+        dueDate: z.string().optional().transform((v) => (v && isoDate.test(v) ? v : null)),
+      }),
+    )
+    .max(MAX_ACTIONS, `Up to ${MAX_ACTIONS} action items.`)
+    // Rows left blank are ignored.
+    .transform((rows) => rows.filter((r) => r.text.length > 0)),
+});
+export type CheckInInput = z.infer<typeof CheckInSchema>;
+
+/** Reads the form: notes plus repeated actionText / actionDue fields, one pair per row. */
+export function readCheckInForm(form: FormData) {
+  const texts = form.getAll("actionText").map(String);
+  const dues = form.getAll("actionDue").map(String);
+  return CheckInSchema.safeParse({
+    checkInDate: form.get("checkInDate"),
+    notes: form.get("notes") ?? "",
+    actions: texts.map((text, i) => ({ text, dueDate: dues[i] })),
+  });
+}
+
+export type CheckInAction = { id: string; text: string; dueDate: string | null; doneAt: Date | null; doneBy: string | null };
+export type CheckIn = {
+  id: string;
+  checkInDate: string;
+  notes: string;
+  authorId: string;
+  authorName: string;
+  createdAt: Date;
+  actions: CheckInAction[];
+};
+
+/** A case manager's check-ins, newest first, with their action items. Callers check canViewCheckIns first. */
+export async function loadCheckIns(memberId: string): Promise<CheckIn[]> {
+  const rows = await db
+    .select({ c: schema.checkIns, authorName: schema.users.name })
+    .from(schema.checkIns)
+    .innerJoin(schema.users, eq(schema.checkIns.authorId, schema.users.id))
+    .where(eq(schema.checkIns.memberId, memberId))
+    .orderBy(desc(schema.checkIns.checkInDate), desc(schema.checkIns.createdAt));
+  if (rows.length === 0) return [];
+  const actionRows = await db
+    .select({ a: schema.checkInActions, doneBy: schema.users.name })
+    .from(schema.checkInActions)
+    .leftJoin(schema.users, eq(schema.checkInActions.doneById, schema.users.id))
+    .where(inArray(schema.checkInActions.checkInId, rows.map((r) => r.c.id)))
+    .orderBy(asc(schema.checkInActions.createdAt));
+  const byCheckIn = new Map<string, CheckInAction[]>();
+  for (const { a, doneBy } of actionRows) {
+    const list = byCheckIn.get(a.checkInId) ?? [];
+    list.push({ id: a.id, text: decryptString(a.textEnc), dueDate: a.dueDate, doneAt: a.doneAt, doneBy });
+    byCheckIn.set(a.checkInId, list);
+  }
+  return rows.map(({ c, authorName }) => ({
+    id: c.id,
+    checkInDate: c.checkInDate,
+    notes: decryptString(c.notesEnc),
+    authorId: c.authorId,
+    authorName,
+    createdAt: c.createdAt,
+    actions: byCheckIn.get(c.id) ?? [],
+  }));
+}
+
+/** Action items not done yet, soonest due first (no due date last), with the date of the check-in they came from. */
+export function openActions(checkIns: CheckIn[]): (CheckInAction & { checkInDate: string })[] {
+  return checkIns
+    .flatMap((c) => c.actions.filter((a) => !a.doneAt).map((a) => ({ ...a, checkInDate: c.checkInDate })))
+    .sort((x, y) => (x.dueDate ?? "9999") .localeCompare(y.dueDate ?? "9999") || x.checkInDate.localeCompare(y.checkInDate));
+}
