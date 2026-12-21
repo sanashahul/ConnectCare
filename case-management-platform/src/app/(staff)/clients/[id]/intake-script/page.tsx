@@ -4,7 +4,7 @@ import { formatDate, PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { phiInBox } from "@/lib/box";
 import { displayName, getClientForUser } from "@/lib/clients";
-import { cleanAnswers, type ScriptAnswers } from "@/lib/intake-script";
+import { answersFromClient } from "@/lib/intake-script";
 import { saveIntakeScript } from "./actions";
 import { IntakeScript } from "./script";
 
@@ -18,15 +18,8 @@ export default async function IntakeScriptPage({ params }: { params: Promise<{ i
   // conversation, but nothing is saved here. The coordinator copies the note into Box.
   const copyOnly = phiInBox() || !!p.healthInBox;
 
-  // Start from what the app already knows, so nothing is asked twice by accident.
-  const defaults: ScriptAnswers = cleanAnswers({
-    ...(p.intakeScript?.answers as Partial<ScriptAnswers> | undefined),
-    firstName: p.firstName === client.clientCode ? "" : p.firstName,
-    lastName: p.lastName,
-    dateOfBirth: p.dateOfBirth,
-    insurance: p.insurance,
-    primaryCare: p.primaryCare,
-  });
+  // Start from what the app already knows, whichever channel the client came in through.
+  const defaults = answersFromClient(client);
 
   return (
     <div className="max-w-4xl">

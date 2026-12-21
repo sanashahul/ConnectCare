@@ -7,17 +7,22 @@ import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
 import { phiInBox } from "@/lib/box";
-import { encryptProfile, getClientForUser, type ClientProfile } from "@/lib/clients";
+import { encryptProfile, getClientForUser } from "@/lib/clients";
 import { encryptString } from "@/lib/crypto";
-import { ANSWER_KEYS, buildCaseNote, ScriptAnswersSchema, ScriptNoteSchema, type AnswerKey } from "@/lib/intake-script";
+import {
+  ANSWER_KEYS,
+  applyAnswers,
+  buildCaseNote,
+  PROFILE_ANSWER_KEYS,
+  ScriptAnswersSchema,
+  ScriptNoteSchema,
+} from "@/lib/intake-script";
 
 export type ScriptActionState = { error?: string } | undefined;
 
-/** Answers that already have their own place in the client profile. */
-const PROFILE_KEYS = ["firstName", "lastName", "dateOfBirth", "insurance", "primaryCare"] as const satisfies readonly AnswerKey[];
-
 /**
- * Saves the intake script: answers go to the client's encrypted profile, and the script becomes a
+ * Saves the intake script: answers go to the same client fields the request form fills in (the rest
+ * to the encrypted profile), the needs count as confirmed, and the script becomes a
  * "Met with guest" entry in the contact log. The note text is rebuilt here from the submitted answers
  * (never taken from the browser), so it holds exactly what was entered.
  */
@@ -47,19 +52,30 @@ export async function saveIntakeScript(clientId: string, _: ScriptActionState, f
   if (!note.success) return { error: note.error.issues[0]?.message ?? "Check the contact details." };
 
   const a = answers.data;
-  const profile: ClientProfile = { ...client.profile };
+  if (a.consent !== "Yes, agrees") {
+    return { error: "Consent: read the consent statement and record the client's answer. The script can only be saved if they agree." };
+  }
   // withProfile shows the client ID when no name is stored; don't save it back as a name.
-  if (profile.firstName === client.clientCode && !profile.lastName) profile.firstName = "";
-  // A blank answer keeps what the profile already had: skipping a question never erases anything.
-  for (const k of PROFILE_KEYS) if (a[k]) profile[k] = a[k];
+  const current = { ...client.profile };
+  if (current.firstName === client.clientCode && !current.lastName) current.firstName = "";
+  const next = applyAnswers({ city: client.city, county: client.county, needs: client.needs, urgent: client.urgent, profile: current }, a);
   const rest = Object.fromEntries(
-    ANSWER_KEYS.filter((k) => !(PROFILE_KEYS as readonly string[]).includes(k) && a[k]).map((k) => [k, a[k]]),
+    ANSWER_KEYS.filter((k) => !(PROFILE_ANSWER_KEYS as readonly string[]).includes(k) && a[k]).map((k) => [k, a[k]]),
   );
-  profile.intakeScript = { answers: rest, completedAt: new Date().toISOString(), completedBy: user.name };
+  next.profile.intakeScript = { answers: rest, completedAt: new Date().toISOString(), completedBy: user.name };
 
   await db
     .update(schema.clients)
-    .set({ profileEnc: encryptProfile(profile), updatedAt: new Date() })
+    .set({
+      profileEnc: encryptProfile(next.profile),
+      city: next.city,
+      county: next.county,
+      needs: next.needs,
+      urgent: next.urgent,
+      // The script goes through the needs with the client ("Getting started" step 2).
+      needsConfirmedAt: new Date(),
+      updatedAt: new Date(),
+    })
     .where(eq(schema.clients.id, clientId));
 
   await db.insert(schema.notes).values({

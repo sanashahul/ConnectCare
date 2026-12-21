@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripIdentifying } from "../src/lib/box";
+import { readFileSync } from "node:fs";
+import { CONSENT_TEXT } from "../src/lib/intake";
 import {
   ALL_FIELDS,
+  answersFromClient,
+  applyAnswers,
   ANSWER_KEYS,
   buildCaseNote,
   cleanAnswers,
   emptyAnswers,
   formatDob,
+  SCRIPT_CONSENT_TEXT,
+  SCRIPT_STEPS,
   ScriptAnswersSchema,
 } from "../src/lib/intake-script";
 
@@ -27,7 +33,7 @@ test("the case note contains only what was entered", () => {
     note,
     [
       "Intake script",
-      "Name\n- First name: Test\n- Last name: Person",
+      "Name and pronouns\n- First name: Test\n- Last name: Person",
       "Date of birth\n- Date of birth: 02/03/1980",
       "Pharmacy\n- Pharmacy name: Example Pharmacy\n- Release of information (ROI) on file for pharmacy: Not sure",
     ].join("\n\n"),
@@ -77,4 +83,113 @@ test("Box mode drops the intake script answers from the profile", () => {
     intakeScript: { answers: { pharmacyName: "Example Pharmacy" }, completedAt: "2026-12-21T00:00:00Z", completedBy: "Staff" },
   });
   assert.equal(stripped.intakeScript, undefined);
+});
+
+test("the script asks every Google Form question", () => {
+  const code = readFileSync(new URL("../google-apps-script/Code.gs", import.meta.url), "utf8");
+  const q = code.slice(code.indexOf("var Q = {"), code.indexOf("};", code.indexOf("var Q = {")));
+  const formKeys = [...q.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]);
+  // Form question key -> the script answers that cover it.
+  const covered: Record<string, string[] | "n/a"> = {
+    name: ["firstName", "lastName"],
+    pronouns: ["pronouns"],
+    dob: ["dateOfBirth"],
+    email: ["email"],
+    contact: ["findMe", "contactTime"], // older forms asked this as one question
+    phone: ["phone"],
+    findMe: ["findMe"],
+    contactTime: ["contactTime"],
+    volunteer: "n/a", // who helped fill out the form: the coordinator is the author of the note
+    language: ["language"],
+    urgentNeed: ["urgentNeed"],
+    helpToday: ["helpToday"],
+    needs: ["needs"],
+    lgbtqCare: ["lgbtqCare"],
+    disability: ["disability"],
+    accessNeeds: ["accessNeeds"],
+    pcp: ["primaryCare"],
+    area: ["area"],
+    otherInfo: ["otherInfo"],
+    consent: ["consent"],
+  };
+  const scriptKeys = new Set(ALL_FIELDS.map((f) => f.key as string));
+  for (const k of formKeys) {
+    assert.ok(k in covered, `Google Form question "${k}" is not mapped to the intake script`);
+    const c = covered[k];
+    if (c !== "n/a") for (const key of c) assert.ok(scriptKeys.has(key), `script has no "${key}" field`);
+  }
+});
+
+test("request form questions come first, in a group of their own", () => {
+  const groups = SCRIPT_STEPS.map((s) => s.group);
+  assert.equal(groups[0], "form");
+  assert.ok(groups.includes("care"));
+});
+
+test("consent wording matches the request form", () => {
+  assert.equal(SCRIPT_CONSENT_TEXT, CONSENT_TEXT);
+});
+
+const googleClient = {
+  clientCode: "CC-TEST1",
+  city: "San Jose",
+  county: "Santa Clara",
+  needs: ["food", "medical"],
+  urgent: true,
+  profile: {
+    firstName: "Test",
+    howToReach: "Near the library\nBest time to contact: Mornings",
+    primaryCare: "Example Clinic",
+    lgbtqCare: true,
+    phone: "555-0100",
+  },
+};
+
+test("the script starts from what the request form saved", () => {
+  const a = answersFromClient(googleClient);
+  assert.equal(a.firstName, "Test");
+  assert.equal(a.findMe, "Near the library");
+  assert.equal(a.contactTime, "Mornings");
+  assert.equal(a.area, "San Jose");
+  assert.equal(a.helpToday, "Yes");
+  assert.equal(a.lgbtqCare, "Yes");
+  assert.equal(a.needs, "Medical care\nFood"); // in the list's order
+  assert.equal(a.consent, ""); // asked fresh every time
+});
+
+test("saving writes to the same fields the request form fills in", () => {
+  const a = cleanAnswers({
+    ...answersFromClient(googleClient),
+    contactTime: "Afternoons",
+    needs: "Shelter tonight",
+    helpToday: "No",
+    area: "Redwood City",
+    lgbtqCare: "No",
+    email: "test@example.org",
+  });
+  const next = applyAnswers(googleClient, a);
+  assert.equal(next.profile.howToReach, "Near the library\nBest time to contact: Afternoons");
+  assert.deepEqual(next.needs, ["shelter"]);
+  assert.equal(next.urgent, false);
+  assert.equal(next.city, "Redwood City");
+  assert.equal(next.county, "San Mateo");
+  assert.equal(next.profile.lgbtqCare, false);
+  assert.equal(next.profile.email, "test@example.org");
+  assert.equal(next.profile.phone, "555-0100");
+});
+
+test("skipping questions never erases what was saved", () => {
+  const next = applyAnswers(googleClient, emptyAnswers());
+  assert.deepEqual(next.profile, googleClient.profile);
+  assert.deepEqual(next.needs, googleClient.needs);
+  assert.equal(next.urgent, true);
+  assert.equal(next.city, "San Jose");
+});
+
+test("needs are listed by name in the note", () => {
+  assert.ok(buildCaseNote({ needs: "Food\nMedical care" }).includes("- Other needs: Medical care, Food"));
+});
+
+test("the server rejects a bad email", () => {
+  assert.equal(ScriptAnswersSchema.safeParse({ email: "not-an-email" }).success, false);
 });

@@ -95,7 +95,7 @@ Fill out the form yourself. Within a few seconds, the request should appear on t
 - **Question titles:** don't rename them, in any language. The script finds answers by title. If you must rename one, update the matching line in `Q` (English) or `TRANSLATIONS` (Spanish, Vietnamese) in `Code.gs`.
 - **Choice wording:** same rule. Each Spanish and Vietnamese choice must stay in the same order as the English list it translates.
 - **Language sections:** don't delete the section breaks or change where the language question sends people.
-- **Adding questions:** you can add questions, but their answers are not sent to ConnectCare unless the script and app are updated too.
+- **Adding questions:** you can add questions, but their answers are not sent to ConnectCare unless the script and app are updated too. Add the same question to the staff intake script (`src/lib/intake-script.ts`) so both channels ask the same things; `tests/intake-script.test.ts` fails until you do.
 - **"What else can we help with?" and "Which area are you in?":** the choices must match the app's list. Change both together.
 
 ## Settings in `Code.gs`

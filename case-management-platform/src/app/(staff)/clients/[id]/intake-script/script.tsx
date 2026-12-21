@@ -7,7 +7,10 @@ import {
   answeredCount,
   buildCaseNote,
   fieldApplies,
+  GROUP_LABELS,
+  joinMulti,
   SCRIPT_STEPS,
+  splitMulti,
   type ScriptAnswers,
   type ScriptField,
 } from "@/lib/intake-script";
@@ -58,8 +61,14 @@ export function IntakeScript({ defaults, copyOnly, action }: {
           {[...SCRIPT_STEPS.map((s) => s.title), "Review & save"].map((title, i) => {
             const s = SCRIPT_STEPS[i];
             const n = s ? answeredCount(s, answers) : 0;
+            const groupStart = s && (i === 0 || SCRIPT_STEPS[i - 1].group !== s.group);
             return (
               <li key={title}>
+                {groupStart && (
+                  <p className={`mb-1 px-2 text-xs font-semibold uppercase tracking-wide text-stone-500 ${i === 0 ? "" : "mt-3"}`}>
+                    {GROUP_LABELS[s.group]}
+                  </p>
+                )}
                 <button
                   type="button"
                   onClick={() => go(i)}
@@ -96,7 +105,7 @@ export function IntakeScript({ defaults, copyOnly, action }: {
             className="mt-3 space-y-4"
             onKeyDown={(e) => {
               // Enter in a one-line box moves on, like a paper form read top to bottom.
-              if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+              if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "checkbox") {
                 e.preventDefault();
                 go(step + 1);
               }
@@ -192,10 +201,16 @@ export function IntakeScript({ defaults, copyOnly, action }: {
                   Saving updates the client&apos;s profile with these answers (a blank answer never erases what&apos;s there) and adds
                   this note to the contact log as <strong>Met with guest</strong>.
                 </p>
+                {answers.consent !== "Yes, agrees" && (
+                  <p className="text-sm text-amber-900">
+                    To save, go to <button type="button" className="underline" onClick={() => go(SCRIPT_STEPS.findIndex((x) => x.key === "consent"))}>Consent</button>{" "}
+                    and record that the client agrees.
+                  </p>
+                )}
                 {state?.error && <ErrorText>{state.error}</ErrorText>}
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={secondaryButtonClass} onClick={() => go(step - 1)}>← Back</button>
-                  <button className={buttonClass} disabled={pending}>
+                  <button className={buttonClass} disabled={pending || answers.consent !== "Yes, agrees"}>
                     {pending ? "Saving…" : "Save answers & create case note"}
                   </button>
                 </div>
@@ -210,6 +225,31 @@ export function IntakeScript({ defaults, copyOnly, action }: {
 
 function Field({ field, value, onChange }: { field: ScriptField; value: string; onChange: (v: string) => void }) {
   const id = `q-${field.key}`;
+  if (field.type === "multi") {
+    const picked = new Set(splitMulti(value));
+    return (
+      <fieldset>
+        <legend className={labelClass}>{field.label}</legend>
+        <div className="mt-1 grid gap-1 sm:grid-cols-2">
+          {field.choices!.map((c) => (
+            <label key={c} className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-stone-800 hover:bg-stone-50">
+              <input
+                type="checkbox"
+                checked={picked.has(c)}
+                onChange={(e) => {
+                  const next = new Set(picked);
+                  if (e.target.checked) next.add(c);
+                  else next.delete(c);
+                  onChange(joinMulti(field.choices!.filter((x) => next.has(x))));
+                }}
+              />
+              {c}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    );
+  }
   if (field.type === "choice") {
     return (
       <fieldset>

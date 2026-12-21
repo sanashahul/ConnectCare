@@ -110,7 +110,7 @@ export default async function ClientPage({ params, searchParams }: {
             <Link href={`/clients/${id}/intake-script`} className="text-brand-700 underline">Review or redo</Link>
           </p>
         ) : (
-          client.status !== "closed" && (
+          client.status !== "closed" && !(showGettingStarted(client, gs) && !gs?.done.needs) && (
             <p className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
               No intake script yet. It asks the standard questions and becomes the first case note.
               <Link href={`/clients/${id}/intake-script`} className={smallButtonClass}>Start intake script</Link>
@@ -276,7 +276,7 @@ export default async function ClientPage({ params, searchParams }: {
   );
 }
 
-/** "Getting started" for a newly assigned client: four steps, each with the button that does it. */
+/** "Getting started" for a newly assigned client: four steps, each with the button that does it (step 2 is the intake script). */
 function GettingStartedList({ clientId, gs, needs, logHref }: { clientId: string; gs: GettingStarted; needs: string[]; logHref: string }) {
   return (
     <div className="mb-4 rounded-md border border-sky-200 bg-sky-50 p-3">
@@ -297,12 +297,14 @@ function GettingStartedList({ clientId, gs, needs, logHref }: { clientId: string
               {!done && s.key === "met" && <Link href={logHref} className={smallButtonClass}>Log contact</Link>}
               {!done && s.key === "needs" && (
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-stone-600">{needs.map(needLabel).join(", ") || "No needs listed yet"}</span>
+                  <Link href={`/clients/${clientId}/intake-script`} className={smallButtonClass}>Start intake script</Link>
+                  <span className="text-xs text-stone-600">
+                    or, if you only need to check their needs ({needs.map(needLabel).join(", ") || "none listed yet"}):
+                  </span>
                   <form action={confirmNeeds}>
                     <input type="hidden" name="clientId" value={clientId} />
                     <button className={smallButtonClass}>These are right ✓</button>
                   </form>
-                  <Link href={`/clients/${clientId}/edit`} className="text-xs text-brand-700 underline">Change needs</Link>
                 </span>
               )}
               {!done && s.key === "plan" && (
