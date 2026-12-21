@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
@@ -39,7 +40,7 @@ export default async function TeamMemberHome({ params }: { params: Promise<{ id:
             <Card title="Open action items">
               <OpenActionItems checkIns={checkIns} today={today} />
             </Card>
-            <Card title={`Check-ins with ${first}`}>
+            <Card title={`Check-ins with ${first}`} actions={<Link href={`/notes?who=${id}`} className="text-sm text-brand-700 hover:underline">All notes →</Link>}>
               <CheckInHistory checkIns={checkIns} today={today} viewerId={supervisor.id} />
             </Card>
           </div>

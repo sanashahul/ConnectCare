@@ -1,4 +1,5 @@
 import { asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { decryptString } from "./crypto";
@@ -55,6 +56,9 @@ export type CheckIn = {
   checkInDate: string;
   topic: string | null;
   notes: string;
+  /** The care coordinator it's with, or null for a supervisor-only note. */
+  memberId: string | null;
+  memberName: string | null;
   authorId: string;
   authorName: string;
   createdAt: Date;
@@ -62,16 +66,23 @@ export type CheckIn = {
 };
 
 /**
- * A case manager's check-ins (or, with null, the supervisor notes), newest first, with
- * their action items. Callers check canViewCheckIns first.
+ * Check-ins and supervisor notes, newest first, with their action items.
+ * A member id gives that case manager's check-ins; null gives the supervisor-only notes;
+ * "all" gives both (the supervisor Notes tab). Callers check canViewCheckIns first
+ * ("all" and null are for supervisors only).
  */
-export async function loadCheckIns(memberId: string | null): Promise<CheckIn[]> {
-  const rows = await db
-    .select({ c: schema.checkIns, authorName: schema.users.name })
+export async function loadCheckIns(memberId: string | null | "all"): Promise<CheckIn[]> {
+  const member = alias(schema.users, "member");
+  const base = db
+    .select({ c: schema.checkIns, authorName: schema.users.name, memberName: member.name })
     .from(schema.checkIns)
     .innerJoin(schema.users, eq(schema.checkIns.authorId, schema.users.id))
-    .where(memberId === null ? isNull(schema.checkIns.memberId) : eq(schema.checkIns.memberId, memberId))
-    .orderBy(desc(schema.checkIns.checkInDate), desc(schema.checkIns.createdAt));
+    .leftJoin(member, eq(schema.checkIns.memberId, member.id));
+  const filtered =
+    memberId === "all"
+      ? base
+      : base.where(memberId === null ? isNull(schema.checkIns.memberId) : eq(schema.checkIns.memberId, memberId));
+  const rows = await filtered.orderBy(desc(schema.checkIns.checkInDate), desc(schema.checkIns.createdAt));
   if (rows.length === 0) return [];
   const actionRows = await db
     .select({ a: schema.checkInActions, doneBy: schema.users.name })
@@ -85,21 +96,23 @@ export async function loadCheckIns(memberId: string | null): Promise<CheckIn[]> 
     list.push({ id: a.id, text: decryptString(a.textEnc), dueDate: a.dueDate, doneAt: a.doneAt, doneBy });
     byCheckIn.set(a.checkInId, list);
   }
-  return rows.map(({ c, authorName }) => ({
+  return rows.map(({ c, authorName, memberName }) => ({
     id: c.id,
     checkInDate: c.checkInDate,
     topic: c.topicEnc ? decryptString(c.topicEnc) : null,
     notes: decryptString(c.notesEnc),
     authorId: c.authorId,
     authorName,
+    memberId: c.memberId,
+    memberName,
     createdAt: c.createdAt,
     actions: byCheckIn.get(c.id) ?? [],
   }));
 }
 
 /** Action items not done yet, soonest due first (no due date last), with the date of the check-in they came from. */
-export function openActions(checkIns: CheckIn[]): (CheckInAction & { checkInDate: string })[] {
+export function openActions(checkIns: CheckIn[]): (CheckInAction & { checkInDate: string; memberName: string | null })[] {
   return checkIns
-    .flatMap((c) => c.actions.filter((a) => !a.doneAt).map((a) => ({ ...a, checkInDate: c.checkInDate })))
+    .flatMap((c) => c.actions.filter((a) => !a.doneAt).map((a) => ({ ...a, checkInDate: c.checkInDate, memberName: c.memberName })))
     .sort((x, y) => (x.dueDate ?? "9999") .localeCompare(y.dueDate ?? "9999") || x.checkInDate.localeCompare(y.checkInDate));
 }

@@ -12,13 +12,19 @@ function todayLocal() {
 
 /**
  * Supervisor's form: date, what was discussed, and any number of next action items.
- * With firstName it's a check-in with that case manager; without, a supervisor note.
+ * With firstName it's a check-in with that case manager (their Team page). Without, it's
+ * the Notes tab: `members` lists the care coordinators the note can be with, or none.
  */
-export function CheckInForm({ action, firstName }: {
+export function CheckInForm({ action, firstName, members, defaultMemberId = "" }: {
   action: (s: CheckInState, f: FormData) => Promise<CheckInState>;
   firstName?: string;
+  members?: { id: string; name: string }[];
+  defaultMemberId?: string;
 }) {
   const isNote = !firstName;
+  const [memberId, setMemberId] = useState(defaultMemberId);
+  const withFirst = members?.find((m) => m.id === memberId)?.name.split(" ")[0];
+  const sharedWith = firstName ?? withFirst;
   const [state, formAction, pending] = useActionState(action, undefined);
   const [rows, setRows] = useState([0]);
   const nextId = useRef(1);
@@ -29,8 +35,9 @@ export function CheckInForm({ action, firstName }: {
     if (state?.ok) {
       formRef.current?.reset();
       setRows([nextId.current++]);
+      setMemberId(defaultMemberId);
     }
-  }, [state?.savedAt, state?.ok]);
+  }, [state?.savedAt, state?.ok, defaultMemberId]);
 
   return (
     <form ref={formRef} action={formAction} className="space-y-3">
@@ -38,6 +45,20 @@ export function CheckInForm({ action, firstName }: {
         <label htmlFor="checkInDate" className={labelClass}>{isNote ? "Date" : "Date of check-in"}</label>
         <input id="checkInDate" name="checkInDate" type="date" required defaultValue={todayLocal()} className={inputClass} />
       </div>
+      {members && (
+        <div className="max-w-md">
+          <label htmlFor="memberId" className={labelClass}>Care coordinator</label>
+          <select id="memberId" name="memberId" value={memberId} onChange={(e) => setMemberId(e.target.value)} className={inputClass}>
+            <option value="">None: only supervisors see this note</option>
+            {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+          <p className="mt-1 text-xs text-stone-600">
+            {withFirst
+              ? `A check-in with ${withFirst}: ${withFirst} will see this note and its action items on their Home.`
+              : "Pick a care coordinator if this is about a check-in with them. They'll see it on their Home."}
+          </p>
+        </div>
+      )}
       {isNote && (
         <div>
           <label htmlFor="topic" className={labelClass}>Topic (optional)</label>
@@ -51,7 +72,7 @@ export function CheckInForm({ action, firstName }: {
       <fieldset>
         <legend className={labelClass}>Next action items</legend>
         <p className="mb-2 text-xs text-stone-600">
-          {isNote ? "Any supervisor can check these off." : `${firstName} sees these on their Home and can check them off.`} Leave a row blank to skip it.
+          {sharedWith ? `${sharedWith} sees these on their Home and can check them off.` : "Any supervisor can check these off."} Leave a row blank to skip it.
         </p>
         <div className="space-y-2">
           {rows.map((id, i) => (

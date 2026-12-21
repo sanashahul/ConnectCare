@@ -12,21 +12,22 @@ export type CheckInState = { error?: string; ok?: boolean; savedAt?: number } | 
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
+/** Both places a note can show up: the Notes tab, and (for a check-in) the coordinator's pages. */
 function refresh(memberId: string | null) {
-  if (memberId === null) {
-    revalidatePath("/notes");
-    return;
-  }
+  revalidatePath("/notes");
+  if (memberId === null) return;
   revalidatePath(`/team/${memberId}`);
   revalidatePath("/dashboard");
 }
 
-/** A supervisor records a check-in with a case manager: notes plus next action items. */
-export async function addCheckIn(memberId: string, _: CheckInState, form: FormData): Promise<CheckInState> {
+/** Saves a check-in with a case manager (memberId) or a supervisor-only note (null). */
+async function saveNote(memberId: string | null, form: FormData): Promise<CheckInState> {
   const user = await requireSupervisor();
-  if (!UUID.test(memberId)) return { error: "This team member could not be found." };
-  const member = await db.query.users.findFirst({ where: eq(schema.users.id, memberId) });
-  if (!member || member.role !== "case_manager") return { error: "Check-ins are for case managers." };
+  if (memberId !== null) {
+    if (!UUID.test(memberId)) return { error: "This team member could not be found." };
+    const member = await db.query.users.findFirst({ where: eq(schema.users.id, memberId) });
+    if (!member || member.role !== "case_manager" || !member.active) return { error: "Pick a care coordinator from the list." };
+  }
   const parsed = readCheckInForm(form);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
   const d = parsed.data;
@@ -47,37 +48,27 @@ export async function addCheckIn(memberId: string, _: CheckInState, form: FormDa
       );
     }
   });
-  await audit({ userId: user.id, action: "check_in.created", detail: { memberId, actions: d.actions.length } });
+  await audit({
+    userId: user.id,
+    action: memberId === null ? "supervisor_note.created" : "check_in.created",
+    detail: memberId === null ? { actions: d.actions.length } : { memberId, actions: d.actions.length },
+  });
   refresh(memberId);
   return { ok: true, savedAt: Date.now() };
 }
 
-/** A supervisor note not tied to one case manager (a meeting, a reminder, anything). Supervisors only. */
+/** A supervisor records a check-in from a case manager's Team page. */
+export async function addCheckIn(memberId: string, _: CheckInState, form: FormData): Promise<CheckInState> {
+  return saveNote(memberId, form);
+}
+
+/**
+ * A note from the Notes tab. With a care coordinator picked it is a check-in with them
+ * (they see it on their Home); without, only supervisors see it.
+ */
 export async function addSupervisorNote(_: CheckInState, form: FormData): Promise<CheckInState> {
-  const user = await requireSupervisor();
-  const parsed = readCheckInForm(form);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
-  const d = parsed.data;
-  await db.transaction(async (tx) => {
-    const [row] = await tx
-      .insert(schema.checkIns)
-      .values({
-        memberId: null,
-        authorId: user.id,
-        checkInDate: d.checkInDate,
-        topicEnc: d.topic ? encryptString(d.topic) : null,
-        notesEnc: encryptString(d.notes),
-      })
-      .returning({ id: schema.checkIns.id });
-    if (d.actions.length) {
-      await tx.insert(schema.checkInActions).values(
-        d.actions.map((a) => ({ checkInId: row.id, memberId: null, textEnc: encryptString(a.text), dueDate: a.dueDate })),
-      );
-    }
-  });
-  await audit({ userId: user.id, action: "supervisor_note.created", detail: { actions: d.actions.length } });
-  refresh(null);
-  return { ok: true, savedAt: Date.now() };
+  const memberId = String(form.get("memberId") ?? "").trim();
+  return saveNote(memberId || null, form);
 }
 
 /** Ticks an action item off, or back on. The supervisor or the case manager it belongs to can do this

@@ -5,7 +5,13 @@ import { ActionCheckbox } from "./forms";
 
 type Kind = "check-in" | "note";
 
-function ActionLine({ a, today, from, kind = "check-in" }: { a: CheckInAction; today: string; from?: string; kind?: Kind }) {
+function ActionLine({ a, today, from, withName, kind = "check-in" }: {
+  a: CheckInAction;
+  today: string;
+  from?: string;
+  withName?: string | null;
+  kind?: Kind;
+}) {
   const overdue = !a.doneAt && a.dueDate && a.dueDate < today;
   return (
     <li className="flex items-start gap-2 text-sm">
@@ -17,31 +23,38 @@ function ActionLine({ a, today, from, kind = "check-in" }: { a: CheckInAction; t
             {overdue ? "Overdue: " : "Due "}{formatDate(a.dueDate)}
           </span>
         )}
-        {from && <span className="ml-2 text-xs text-stone-500">from {formatDate(from)} {kind}</span>}
+        {from && <span className="ml-2 text-xs text-stone-500">from {formatDate(from)} {kind}{withName ? ` with ${withName}` : ""}</span>}
         {a.doneAt && a.doneBy && <span className="ml-2 text-xs no-underline">done by {a.doneBy}</span>}
       </span>
     </li>
   );
 }
 
-/** Open action items from every check-in (or supervisor note), soonest due first. */
-export function OpenActionItems({ checkIns, today, kind = "check-in" }: { checkIns: CheckIn[]; today: string; kind?: Kind }) {
+/** Open action items from every check-in (or supervisor note), soonest due first. showWith names the coordinator. */
+export function OpenActionItems({ checkIns, today, kind = "check-in", showWith = false }: {
+  checkIns: CheckIn[];
+  today: string;
+  kind?: Kind;
+  showWith?: boolean;
+}) {
   const open = openActions(checkIns);
   if (open.length === 0) return <p className="text-sm text-stone-600">No open action items.</p>;
   return (
     <ul className="space-y-2">
-      {open.map((a) => <ActionLine key={a.id} a={a} today={today} from={a.checkInDate} kind={kind} />)}
+      {open.map((a) => <ActionLine key={a.id} a={a} today={today} from={a.checkInDate} withName={showWith ? a.memberName : null} kind={kind} />)}
     </ul>
   );
 }
 
 /** Past check-ins (or supervisor notes), newest first. The author can delete their own. */
-export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check-in" }: {
+export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check-in", showWith = false }: {
   checkIns: CheckIn[];
   today: string;
   viewerId: string;
   limit?: number;
   kind?: Kind;
+  /** On the Notes tab: say which coordinator each note is with, or that it's supervisors only. */
+  showWith?: boolean;
 }) {
   const plural = kind === "note" ? "notes" : "check-ins";
   if (checkIns.length === 0) return <EmptyState>No {plural} recorded yet.</EmptyState>;
@@ -54,6 +67,11 @@ export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check
             <summary className="cursor-pointer text-sm">
               <span className="font-semibold text-stone-900">{formatDate(c.checkInDate)}</span>
               {c.topic && <span className="font-semibold text-stone-900">: {c.topic}</span>}
+              {showWith && (
+                <span className={c.memberName ? "text-brand-800" : "text-stone-500"}>
+                  {" · "}{c.memberName ? `with ${c.memberName}` : "supervisors only"}
+                </span>
+              )}
               <span className="text-stone-500"> · by {c.authorName}</span>
               {c.actions.length > 0 && (
                 <span className="text-stone-500"> · {c.actions.filter((a) => a.doneAt).length} of {c.actions.length} action items done</span>

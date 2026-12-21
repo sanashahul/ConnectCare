@@ -50,7 +50,7 @@ test("a check-in needs a date and notes", () => {
 });
 
 test("open action items: not done, soonest due first, undated last", () => {
-  const base = { topic: null, notes: "", authorId: CM, authorName: "S", createdAt: new Date() };
+  const base = { topic: null, memberId: CM, memberName: "C", notes: "", authorId: CM, authorName: "S", createdAt: new Date() };
   const checkIns: CheckIn[] = [
     {
       ...base,
