@@ -28,10 +28,10 @@ export default async function TeamMemberHome({ params }: { params: Promise<{ id:
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          <HomeMain data={home} today={today} readOnly ownerName={first} />
+          <HomeMain data={home} today={today} readOnly ownerName={first} from={id} />
         </div>
         <div className="space-y-6">
-          <OwnTodos data={home} today={today} readOnly />
+          <OwnTodos data={home} today={today} readOnly from={id} />
         </div>
       </div>
     </div>

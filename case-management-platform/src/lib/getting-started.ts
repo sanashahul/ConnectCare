@@ -5,7 +5,8 @@ import { db, schema } from "@/db";
 
 export const GETTING_STARTED_STEPS = [
   { key: "met", label: "Contact them for the first time" },
-  { key: "needs", label: "Confirm their needs" },
+  // Done when the needs are confirmed: the intake script does that, as do "These are right" and Edit profile.
+  { key: "needs", label: "Do the intake script (includes confirming needs)" },
   { key: "plan", label: "Add 1 to 3 plan steps" },
   { key: "printed", label: "Print their resource sheet" },
 ] as const;

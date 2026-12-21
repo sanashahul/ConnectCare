@@ -1,10 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { parseFrom } from "@/lib/back-link";
 
 export function NavLinks({ links }: { links: { href: string; label: string; badge?: number }[] }) {
-  const path = usePathname();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // A client opened from a care coordinator's Home (?from=…) still belongs under Team.
+  const fromTeam = pathname.startsWith("/clients/") && parseFrom(searchParams.get("from"));
+  const path = fromTeam ? "/team/member" : pathname;
   return (
     <nav className="flex flex-wrap gap-1 text-sm">
       {links.map((l) => {

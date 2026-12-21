@@ -10,12 +10,17 @@ import { matchResources } from "@/lib/resource-match";
 import { getActiveResources } from "@/lib/resources";
 import { AddResourceToPlan } from "./add-buttons";
 import { AiPanel } from "./ai-panel";
+import { parseFrom, withFrom } from "@/lib/back-link";
 
 // The AI assistant (a server action on this page) can take up to a minute or two with web search.
 export const maxDuration = 300;
 
-export default async function PlanPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function PlanPage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ from?: string }>;
+}) {
   const { id } = await params;
+  const from = parseFrom((await searchParams).from);
   const user = await requireUser();
   const client = await getClientForUser(user, id);
   if (!client) notFound();
@@ -47,13 +52,13 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
   return (
     <div className="space-y-5">
       <PageHeader
-        back={{ href: `/clients/${id}`, label: displayName(p) }}
+        back={{ href: withFrom(`/clients/${id}`, from), label: displayName(p) }}
         title="Find resources & plan"
         subtitle={`Matched to ${client.city ?? "unknown area"}${p.language ? `, ${p.language}` : ""}${p.insurance ? `, ${p.insurance}` : ""}. Edit the profile to change needs.`}
-        actions={<Link href={`/clients/${id}/print`} className={secondaryButtonClass}>Print resource sheet</Link>}
+        actions={<Link href={withFrom(`/clients/${id}/print`, from)} className={secondaryButtonClass}>Print resource sheet</Link>}
       />
       {client.needs.length === 0 && (
-        <EmptyState>This client has no needs selected. <Link href={`/clients/${id}/edit`} className="underline">Edit the profile</Link> to add some.</EmptyState>
+        <EmptyState>This client has no needs selected. <Link href={withFrom(`/clients/${id}/edit`, from)} className="underline">Edit the profile</Link> to add some.</EmptyState>
       )}
       <div className="grid gap-5 lg:grid-cols-5">
         <div className="space-y-4 lg:col-span-3">

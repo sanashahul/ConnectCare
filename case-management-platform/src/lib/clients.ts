@@ -51,6 +51,16 @@ export type ClientProfile = {
   healthInBoxConfirmedAt?: string;
   /** Name of the staff member who confirmed. */
   healthInBoxConfirmedBy?: string;
+  /**
+   * Answers from the standardized intake script (src/lib/intake-script.ts) that have no field of
+   * their own above. Name, date of birth, insurance and PCP are saved to the fields above instead.
+   */
+  intakeScript?: {
+    answers: Partial<Record<string, string>>;
+    completedAt: string;
+    /** Name of the staff member who completed it. */
+    completedBy: string;
+  };
 };
 
 export type ClientRow = typeof schema.clients.$inferSelect;
