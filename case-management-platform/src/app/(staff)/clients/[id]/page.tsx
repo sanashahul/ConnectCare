@@ -95,7 +95,8 @@ export default async function ClientPage({ params, searchParams }: {
         }
         actions={
           <>
-            <Link href={logHref} className={buttonClass}>Log contact</Link>
+            <Link href={`/clients/${id}/intake-script`} className={p.intakeScript ? secondaryButtonClass : buttonClass}>Intake script</Link>
+            <Link href={logHref} className={p.intakeScript ? buttonClass : secondaryButtonClass}>Log contact</Link>
             <Link href={`/clients/${id}/plan`} className={secondaryButtonClass}>Find resources</Link>
             <Link href={`/clients/${id}/print`} className={secondaryButtonClass}>Print sheet</Link>
           </>
@@ -103,6 +104,19 @@ export default async function ClientPage({ params, searchParams }: {
       />
 
       <Card title="At a glance">
+        {p.intakeScript ? (
+          <p className="mb-3 text-sm text-stone-600">
+            Intake script done {formatDate(p.intakeScript.completedAt)} by {p.intakeScript.completedBy}.{" "}
+            <Link href={`/clients/${id}/intake-script`} className="text-brand-700 underline">Review or redo</Link>
+          </p>
+        ) : (
+          client.status !== "closed" && (
+            <p className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+              No intake script yet. It asks the standard questions and becomes the first case note.
+              <Link href={`/clients/${id}/intake-script`} className={smallButtonClass}>Start intake script</Link>
+            </p>
+          )
+        )}
         {showGettingStarted(client, gs) && <GettingStartedList clientId={id} gs={gs!} needs={matchingNeeds(client)} logHref={logHref} />}
         <div className="grid gap-4 md:grid-cols-2">
           <div>

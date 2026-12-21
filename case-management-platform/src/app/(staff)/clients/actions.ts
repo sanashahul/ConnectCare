@@ -91,6 +91,8 @@ export async function updateClient(id: string, _: ActionState, form: FormData): 
         healthInBox: client.profile.healthInBox,
         healthInBoxConfirmedAt: client.profile.healthInBoxConfirmedAt,
         healthInBoxConfirmedBy: client.profile.healthInBoxConfirmedBy,
+        // The profile form doesn't show the intake script's answers; keep them.
+        intakeScript: client.profile.intakeScript,
       }),
       needsConfirmedAt: new Date(),
       updatedAt: new Date(),
