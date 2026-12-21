@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
+import { parseFrom, withFrom } from "@/lib/back-link";
 import { requireUser } from "@/lib/auth";
 import { phiInBox } from "@/lib/box";
 import { encryptProfile, getClientForUser } from "@/lib/clients";
@@ -26,7 +27,12 @@ export type ScriptActionState = { error?: string } | undefined;
  * "Met with guest" entry in the contact log. The note text is rebuilt here from the submitted answers
  * (never taken from the browser), so it holds exactly what was entered.
  */
-export async function saveIntakeScript(clientId: string, _: ScriptActionState, form: FormData): Promise<ScriptActionState> {
+export async function saveIntakeScript(
+  clientId: string,
+  from: string | null,
+  _: ScriptActionState,
+  form: FormData,
+): Promise<ScriptActionState> {
   const user = await requireUser();
   const client = await getClientForUser(user, clientId);
   if (!client) notFound();
@@ -98,5 +104,5 @@ export async function saveIntakeScript(clientId: string, _: ScriptActionState, f
   await audit({ userId: user.id, action: "client.intake_script_completed", clientId });
   await audit({ userId: user.id, action: "note.created", clientId, detail: { kind: "met", fromIntakeScript: true } });
   for (const path of [`/clients/${clientId}`, "/dashboard", "/clients"]) revalidatePath(path);
-  redirect(`/clients/${clientId}?log=1#log`);
+  redirect(withFrom(`/clients/${clientId}?log=1#log`, parseFrom(from)));
 }

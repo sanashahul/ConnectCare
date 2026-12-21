@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { Badge, EmptyState, formatDate } from "@/components/ui";
 import { TASK_LIST_SHOWN, type TaskLine } from "@/lib/task-list";
 import { setPlanStatus } from "./todo-actions";
+import { withFrom } from "@/lib/back-link";
 
 const actionClass = "shrink-0 rounded-md border px-3 py-1.5 text-sm font-semibold";
 
@@ -12,7 +13,7 @@ const actionClass = "shrink-0 rounded-md border px-3 py-1.5 text-sm font-semibol
  * One line per client: the top of their Up next (as the case manager arranged it). Read-only for a
  * supervisor looking at someone else's Home, with a message link instead of the action button.
  */
-export function TaskList({ lines, today, readOnly = false }: { lines: TaskLine[]; today: string; readOnly?: boolean }) {
+export function TaskList({ lines, today, readOnly = false, from }: { lines: TaskLine[]; today: string; readOnly?: boolean; from?: string }) {
   const [showAll, setShowAll] = useState(false);
   const [pending, start] = useTransition();
   const [busy, setBusy] = useState<string | null>(null);
@@ -39,7 +40,7 @@ export function TaskList({ lines, today, readOnly = false }: { lines: TaskLine[]
               <div className="min-w-0 flex-1 text-sm">
                 <p className={`font-medium ${line.kind === "choose" ? "text-stone-600" : "text-stone-900"}`}>{line.text}</p>
                 <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs">
-                  <Link href={`/clients/${line.clientId}`} className="font-semibold text-brand-700 underline">{line.clientName}</Link>
+                  <Link href={withFrom(`/clients/${line.clientId}`, from)} className="font-semibold text-brand-700 underline">{line.clientName}</Link>
                   {line.overdue > 0 && <Badge tone="red">{line.overdue} overdue</Badge>}
                   {line.dueToday && <Badge tone="amber">Due today</Badge>}
                   {line.urgent && <Badge tone="red">Urgent</Badge>}
@@ -62,11 +63,11 @@ export function TaskList({ lines, today, readOnly = false }: { lines: TaskLine[]
                   {pending && busy === line.clientId ? "Saving…" : line.advance.label}
                 </button>
               ) : line.kind === "choose" ? (
-                <Link href={`/clients/${line.clientId}#add-step`} className={`${actionClass} border-stone-300 text-stone-700 hover:bg-stone-50`}>
+                <Link href={withFrom(`/clients/${line.clientId}#add-step`, from)} className={`${actionClass} border-stone-300 text-stone-700 hover:bg-stone-50`}>
                   Add a step
                 </Link>
               ) : (
-                <Link href={`/clients/${line.clientId}?log=1#log`} className={`${actionClass} border-brand-600 text-brand-700 hover:bg-brand-50`}>
+                <Link href={withFrom(`/clients/${line.clientId}?log=1#log`, from)} className={`${actionClass} border-brand-600 text-brand-700 hover:bg-brand-50`}>
                   Log contact
                 </Link>
               )}

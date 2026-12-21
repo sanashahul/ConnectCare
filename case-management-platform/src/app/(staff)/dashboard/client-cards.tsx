@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BoxBadge } from "@/components/client-row";
 import { Badge, formatDate } from "@/components/ui";
 import { GETTING_STARTED_STEPS, type GettingStarted } from "@/lib/getting-started";
+import { withFrom } from "@/lib/back-link";
 
 export type ClientCard = {
   id: string;
@@ -41,7 +42,7 @@ const GROUPS: { key: CardGroup; title: string; hint: string }[] = [
 ];
 
 /** A client's cards, grouped so the ones that need you come first. */
-export function ClientGroups({ cards, today, readOnly = false }: { cards: ClientCard[]; today: string; readOnly?: boolean }) {
+export function ClientGroups({ cards, today, readOnly = false, from }: { cards: ClientCard[]; today: string; readOnly?: boolean; from?: string }) {
   return (
     <div className="space-y-5">
       {GROUPS.map((g) => {
@@ -56,7 +57,7 @@ export function ClientGroups({ cards, today, readOnly = false }: { cards: Client
             <ul className="grid gap-3 sm:grid-cols-2">
               {inGroup.map((c) => (
                 <li key={c.id}>
-                  <Card c={c} today={today} readOnly={readOnly} />
+                  <Card c={c} today={today} readOnly={readOnly} from={from} />
                 </li>
               ))}
             </ul>
@@ -67,7 +68,7 @@ export function ClientGroups({ cards, today, readOnly = false }: { cards: Client
   );
 }
 
-function Card({ c, today, readOnly }: { c: ClientCard; today: string; readOnly: boolean }) {
+function Card({ c, today, readOnly, from }: { c: ClientCard; today: string; readOnly: boolean; from?: string }) {
   const gs = c.gettingStarted;
   const nextLabel = gs?.next ? GETTING_STARTED_STEPS.find((s) => s.key === gs.next)?.label : undefined;
   return (
@@ -77,7 +78,7 @@ function Card({ c, today, readOnly }: { c: ClientCard; today: string; readOnly: 
       }`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Link href={`/clients/${c.id}`} className="font-semibold text-stone-900 hover:underline">{c.name}</Link>
+        <Link href={withFrom(`/clients/${c.id}`, from)} className="font-semibold text-stone-900 hover:underline">{c.name}</Link>
         {c.pronouns && <span className="text-xs text-stone-500">({c.pronouns})</span>}
         {c.hasBox && <BoxBadge />}
         {c.isNew && <Badge tone="blue">New</Badge>}
@@ -108,7 +109,7 @@ function Card({ c, today, readOnly }: { c: ClientCard; today: string; readOnly: 
         )}
       </div>
       <div className="mt-3 flex gap-2">
-        <Link href={`/clients/${c.id}`} className="rounded-md border border-stone-300 px-3 py-1.5 text-sm font-medium text-stone-800 hover:bg-stone-50">
+        <Link href={withFrom(`/clients/${c.id}`, from)} className="rounded-md border border-stone-300 px-3 py-1.5 text-sm font-medium text-stone-800 hover:bg-stone-50">
           Open
         </Link>
         {readOnly ? (
@@ -116,7 +117,7 @@ function Card({ c, today, readOnly }: { c: ClientCard; today: string; readOnly: 
             Message about this client
           </Link>
         ) : (
-          <Link href={`/clients/${c.id}?log=1#log`} className="rounded-md border border-brand-600 px-3 py-1.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+          <Link href={withFrom(`/clients/${c.id}?log=1#log`, from)} className="rounded-md border border-brand-600 px-3 py-1.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
             Log contact
           </Link>
         )}

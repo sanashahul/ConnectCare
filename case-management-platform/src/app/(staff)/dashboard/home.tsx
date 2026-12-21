@@ -81,7 +81,14 @@ export async function loadHome(owner: { id: string }, today: string) {
 export type HomeData = Awaited<ReturnType<typeof loadHome>>;
 
 /** The main column of Home: the Task list and the client groups. */
-export function HomeMain({ data, today, readOnly = false, ownerName }: { data: HomeData; today: string; readOnly?: boolean; ownerName?: string }) {
+export function HomeMain({ data, today, readOnly = false, ownerName, from }: {
+  data: HomeData;
+  today: string;
+  readOnly?: boolean;
+  ownerName?: string;
+  /** On a supervisor's view of someone's Home: their user id, so client pages link back here. */
+  from?: string;
+}) {
   return (
     <>
       <Card title="Task list">
@@ -90,7 +97,7 @@ export function HomeMain({ data, today, readOnly = false, ownerName }: { data: H
             ? `The top of each client's Up next, in the order ${ownerName ?? "they"} arranged.`
             : "The top step for each client, from the order you set in their Up next. Overdue and urgent come first."}
         </p>
-        <TaskList lines={data.lines} today={today} readOnly={readOnly} />
+        <TaskList lines={data.lines} today={today} readOnly={readOnly} from={from} />
       </Card>
       <Card
         title={readOnly ? `Clients (${data.cards.length})` : `Your clients (${data.cards.length})`}
@@ -99,7 +106,7 @@ export function HomeMain({ data, today, readOnly = false, ownerName }: { data: H
         {data.cards.length === 0 ? (
           <EmptyState>No clients yet. New guests appear here once a supervisor assigns them.</EmptyState>
         ) : (
-          <ClientGroups cards={data.cards} today={today} readOnly={readOnly} />
+          <ClientGroups cards={data.cards} today={today} readOnly={readOnly} from={from} />
         )}
       </Card>
     </>
@@ -107,10 +114,10 @@ export function HomeMain({ data, today, readOnly = false, ownerName }: { data: H
 }
 
 /** "My own to-dos": editable on your own Home, read-only for a supervisor. */
-export function OwnTodos({ data, today, readOnly = false }: { data: HomeData; today: string; readOnly?: boolean }) {
+export function OwnTodos({ data, today, readOnly = false, from }: { data: HomeData; today: string; readOnly?: boolean; from?: string }) {
   return (
     <Card title={readOnly ? "Their own to-dos" : "My own to-dos"}>
-      <MyTodos items={data.ownTodos} clients={data.cards.map((c) => ({ id: c.id, name: c.name }))} today={today} readOnly={readOnly} />
+      <MyTodos items={data.ownTodos} clients={data.cards.map((c) => ({ id: c.id, name: c.name }))} today={today} readOnly={readOnly} from={from} />
     </Card>
   );
 }

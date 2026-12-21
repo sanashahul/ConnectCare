@@ -5,13 +5,15 @@ import { useActionState, useEffect, useRef, useState, useTransition } from "reac
 import { Badge, buttonClass, ErrorText, formatDate, inputClass } from "@/components/ui";
 import type { TodoItem } from "@/lib/todos";
 import { addTask, completeTodo } from "./todo-actions";
+import { withFrom } from "@/lib/back-link";
 
 /** Tasks the person wrote for themselves (optionally about a client), with a quick add form. */
-export function MyTodos({ items: initial, clients, today, readOnly = false }: {
+export function MyTodos({ items: initial, clients, today, readOnly = false, from }: {
   items: TodoItem[];
   clients: { id: string; name: string }[];
   today: string;
   readOnly?: boolean;
+  from?: string;
 }) {
   const [items, setItems] = useState(initial);
   const [, start] = useTransition();
@@ -43,7 +45,7 @@ export function MyTodos({ items: initial, clients, today, readOnly = false }: {
                 <span className="text-stone-900">{t.text}</span>
                 <span className="ml-1 inline-flex flex-wrap gap-1 align-middle text-xs">
                   {t.clientId && (
-                    <Link href={`/clients/${t.clientId}`} className="text-brand-700 underline">{t.clientName ?? t.clientCode}</Link>
+                    <Link href={withFrom(`/clients/${t.clientId}`, from)} className="text-brand-700 underline">{t.clientName ?? t.clientCode}</Link>
                   )}
                   {t.dueDate &&
                     (t.dueDate < today ? <Badge tone="red">Overdue</Badge> : t.dueDate === today ? <Badge tone="amber">Today</Badge> : <span className="text-stone-500">{formatDate(t.dueDate)}</span>)}

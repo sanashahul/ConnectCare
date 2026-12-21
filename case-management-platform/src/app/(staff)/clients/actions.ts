@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { aiEnabled, draftPlanWithAi, type AiProfile, type AiResult } from "@/lib/ai";
 import { audit } from "@/lib/audit";
+import { parseFrom, withFrom } from "@/lib/back-link";
 import { requireSupervisor, requireUser } from "@/lib/auth";
 import { parseBoxUrl, phiInBox } from "@/lib/box";
 import { displayName, encryptProfile, getClientForUser, insertClient, matchingNeeds } from "@/lib/clients";
@@ -67,7 +68,8 @@ export async function createClient(_: ActionState, form: FormData): Promise<Acti
   redirect(`/clients/${row.id}`);
 }
 
-export async function updateClient(id: string, _: ActionState, form: FormData): Promise<ActionState> {
+/** `from`: the care coordinator's Home the client was opened from, kept so "back" still returns there. */
+export async function updateClient(id: string, from: string | null, _: ActionState, form: FormData): Promise<ActionState> {
   const { user, client } = await clientOr404(id);
   const parsed = readIntakeForm(form, { nameRequired: !phiInBox() });
   if (!parsed.success) {
@@ -99,7 +101,7 @@ export async function updateClient(id: string, _: ActionState, form: FormData): 
     })
     .where(eq(schema.clients.id, id));
   await audit({ userId: user.id, action: "client.updated", clientId: id });
-  redirect(`/clients/${id}`);
+  redirect(withFrom(`/clients/${id}`, parseFrom(from)));
 }
 
 /** Saves (or clears) the link to this client's Box folder. */

@@ -7,9 +7,14 @@ import { displayName, getClientForUser } from "@/lib/clients";
 import { answersFromClient } from "@/lib/intake-script";
 import { saveIntakeScript } from "./actions";
 import { IntakeScript } from "./script";
+import { parseFrom, withFrom } from "@/lib/back-link";
 
-export default async function IntakeScriptPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function IntakeScriptPage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ from?: string }>;
+}) {
   const { id } = await params;
+  const from = parseFrom((await searchParams).from);
   const user = await requireUser();
   const client = await getClientForUser(user, id);
   if (!client) notFound();
@@ -30,7 +35,7 @@ export default async function IntakeScriptPage({ params }: { params: Promise<{ i
             ? `Last completed ${formatDate(p.intakeScript.completedAt)} by ${p.intakeScript.completedBy}. Answers start from what is saved for this client.`
             : "Read each question aloud and type the answer. Skip anything the client doesn't want to answer."
         }
-        back={{ href: `/clients/${id}`, label: "Back to client" }}
+        back={{ href: withFrom(`/clients/${id}`, from), label: "Back to client" }}
       />
       {copyOnly && (
         <p className="mb-4 rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
@@ -41,7 +46,7 @@ export default async function IntakeScriptPage({ params }: { params: Promise<{ i
           saved. <Link href="/help/hipaa" className="underline">What counts as HIPAA information?</Link>
         </p>
       )}
-      <IntakeScript defaults={defaults} copyOnly={copyOnly} action={saveIntakeScript.bind(null, id)} />
+      <IntakeScript defaults={defaults} copyOnly={copyOnly} action={saveIntakeScript.bind(null, id, from)} />
     </div>
   );
 }

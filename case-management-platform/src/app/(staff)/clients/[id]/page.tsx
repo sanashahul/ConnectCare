@@ -20,6 +20,7 @@ import { CarePlan, StepCard, type PlanStep } from "./care-plan";
 import { AddPlanItemForm, EditableNote, NoteForm } from "./forms";
 import { BoxFolder } from "./box-folder";
 import { phiInBox } from "@/lib/box";
+import { parseFrom, withFrom } from "@/lib/back-link";
 import { matchSite } from "@/lib/shift-utils";
 import { listSites, notRespondingInfo } from "@/lib/shifts";
 import { NotResponding } from "./not-responding";
@@ -29,13 +30,17 @@ const RECENT_NOTES = 5;
 
 export default async function ClientPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ log?: string }>;
+  searchParams: Promise<{ log?: string; from?: string }>;
 }) {
   const { id } = await params;
-  const logOpen = (await searchParams).log === "1";
+  const sp = await searchParams;
+  const logOpen = sp.log === "1";
   const user = await requireUser();
   const client = await getClientForUser(user, id);
   if (!client) notFound();
+  // Opened from a care coordinator's Home (supervisors): "back" returns there, not to the client list.
+  const from = user.role === "supervisor" ? parseFrom(sp.from) : null;
+  const fromMember = from ? await db.query.users.findFirst({ where: eq(schema.users.id, from) }) : null;
   await audit({ userId: user.id, action: "client.viewed", clientId: id });
 
   const supervisor = user.role === "supervisor";
@@ -65,13 +70,17 @@ export default async function ClientPage({ params, searchParams }: {
   const notReached = client.status === "active" ? daysNotReached(client, contact, today) : null;
   const gs = started.get(id);
   const next = nextStep(steps);
-  const logHref = `/clients/${id}?log=1#log`;
+  const logHref = withFrom(`/clients/${id}?log=1#log`, fromMember?.id);
   const noteListProps = { userId: user.id, clientId: id, needs: client.needs, canDelete: supervisor };
 
   return (
     <div className="space-y-5">
       <PageHeader
-        back={{ href: supervisor ? "/clients" : "/dashboard", label: supervisor ? "Clients" : "Home" }}
+        back={
+          fromMember
+            ? { href: `/team/${fromMember.id}`, label: `${fromMember.name}'s Home` }
+            : { href: supervisor ? "/clients" : "/dashboard", label: supervisor ? "Clients" : "Home" }
+        }
         title={
           <span className="flex flex-wrap items-center gap-2">
             {displayName(p)}
@@ -90,15 +99,15 @@ export default async function ClientPage({ params, searchParams }: {
             <Link href={`/messages/new?client=${id}`} className="text-brand-700 underline">
               {supervisor ? "Message case manager" : "Message supervisor"}
             </Link>
-            <Link href={`/clients/${id}/edit`} className="text-brand-700 underline">Edit profile</Link>
+            <Link href={withFrom(`/clients/${id}/edit`, fromMember?.id)} className="text-brand-700 underline">Edit profile</Link>
           </span>
         }
         actions={
           <>
-            <Link href={`/clients/${id}/intake-script`} className={p.intakeScript ? secondaryButtonClass : buttonClass}>Intake script</Link>
+            <Link href={withFrom(`/clients/${id}/intake-script`, fromMember?.id)} className={p.intakeScript ? secondaryButtonClass : buttonClass}>Intake script</Link>
             <Link href={logHref} className={p.intakeScript ? buttonClass : secondaryButtonClass}>Log contact</Link>
-            <Link href={`/clients/${id}/plan`} className={secondaryButtonClass}>Find resources</Link>
-            <Link href={`/clients/${id}/print`} className={secondaryButtonClass}>Print sheet</Link>
+            <Link href={withFrom(`/clients/${id}/plan`, fromMember?.id)} className={secondaryButtonClass}>Find resources</Link>
+            <Link href={withFrom(`/clients/${id}/print`, fromMember?.id)} className={secondaryButtonClass}>Print sheet</Link>
           </>
         }
       />
@@ -107,17 +116,17 @@ export default async function ClientPage({ params, searchParams }: {
         {p.intakeScript ? (
           <p className="mb-3 text-sm text-stone-600">
             Intake script done {formatDate(p.intakeScript.completedAt)} by {p.intakeScript.completedBy}.{" "}
-            <Link href={`/clients/${id}/intake-script`} className="text-brand-700 underline">Review or redo</Link>
+            <Link href={withFrom(`/clients/${id}/intake-script`, fromMember?.id)} className="text-brand-700 underline">Review or redo</Link>
           </p>
         ) : (
           client.status !== "closed" && !(showGettingStarted(client, gs) && !gs?.done.needs) && (
             <p className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
               No intake script yet. It asks the standard questions and becomes the first case note.
-              <Link href={`/clients/${id}/intake-script`} className={smallButtonClass}>Start intake script</Link>
+              <Link href={withFrom(`/clients/${id}/intake-script`, fromMember?.id)} className={smallButtonClass}>Start intake script</Link>
             </p>
           )
         )}
-        {showGettingStarted(client, gs) && <GettingStartedList clientId={id} gs={gs!} needs={matchingNeeds(client)} logHref={logHref} />}
+        {showGettingStarted(client, gs) && <GettingStartedList clientId={id} gs={gs!} needs={matchingNeeds(client)} logHref={logHref} from={fromMember?.id} />}
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-stone-500">Next step</h3>
@@ -126,7 +135,7 @@ export default async function ClientPage({ params, searchParams }: {
             ) : (
               <p className="rounded-md bg-stone-50 px-3 py-2 text-sm text-stone-700">
                 {steps.length ? "All steps are finished. " : "No plan steps yet. "}
-                <Link href={`/clients/${id}/plan`} className="text-brand-700 underline">Find resources</Link> or{" "}
+                <Link href={withFrom(`/clients/${id}/plan`, fromMember?.id)} className="text-brand-700 underline">Find resources</Link> or{" "}
                 <a href="#add-step" className="text-brand-700 underline">add a step</a>.
               </p>
             )}
@@ -155,7 +164,7 @@ export default async function ClientPage({ params, searchParams }: {
           >
             {steps.length === 0 ? (
               <EmptyState>
-                No plan steps yet. <Link href={`/clients/${id}/plan`} className="text-brand-700 underline">Find resources</Link> or add a step below.
+                No plan steps yet. <Link href={withFrom(`/clients/${id}/plan`, fromMember?.id)} className="text-brand-700 underline">Find resources</Link> or add a step below.
               </EmptyState>
             ) : (
               <CarePlan clientId={id} steps={steps} resourceName={resourceName} today={today} />
@@ -277,7 +286,7 @@ export default async function ClientPage({ params, searchParams }: {
 }
 
 /** "Getting started" for a newly assigned client: four steps, each with the button that does it (step 2 is the intake script). */
-function GettingStartedList({ clientId, gs, needs, logHref }: { clientId: string; gs: GettingStarted; needs: string[]; logHref: string }) {
+function GettingStartedList({ clientId, gs, needs, logHref, from }: { clientId: string; gs: GettingStarted; needs: string[]; logHref: string; from?: string }) {
   return (
     <div className="mb-4 rounded-md border border-sky-200 bg-sky-50 p-3">
       <p className="text-sm font-semibold text-sky-950">Getting started: {gs.count} of {GETTING_STARTED_STEPS.length} done</p>
@@ -297,7 +306,7 @@ function GettingStartedList({ clientId, gs, needs, logHref }: { clientId: string
               {!done && s.key === "met" && <Link href={logHref} className={smallButtonClass}>Log contact</Link>}
               {!done && s.key === "needs" && (
                 <span className="flex flex-wrap items-center gap-2">
-                  <Link href={`/clients/${clientId}/intake-script`} className={smallButtonClass}>Start intake script</Link>
+                  <Link href={withFrom(`/clients/${clientId}/intake-script`, from)} className={smallButtonClass}>Start intake script</Link>
                   <span className="text-xs text-stone-600">
                     or, if you only need to check their needs ({needs.map(needLabel).join(", ") || "none listed yet"}):
                   </span>
@@ -309,11 +318,11 @@ function GettingStartedList({ clientId, gs, needs, logHref }: { clientId: string
               )}
               {!done && s.key === "plan" && (
                 <span className="flex gap-2">
-                  <Link href={`/clients/${clientId}/plan`} className={smallButtonClass}>Find resources</Link>
+                  <Link href={withFrom(`/clients/${clientId}/plan`, from)} className={smallButtonClass}>Find resources</Link>
                   <a href="#add-step" className={smallButtonClass}>Add a step</a>
                 </span>
               )}
-              {!done && s.key === "printed" && <Link href={`/clients/${clientId}/print`} className={smallButtonClass}>Print sheet</Link>}
+              {!done && s.key === "printed" && <Link href={withFrom(`/clients/${clientId}/print`, from)} className={smallButtonClass}>Print sheet</Link>}
             </li>
           );
         })}
