@@ -28,8 +28,8 @@ test("the case note contains only what was entered", () => {
     firstName: "Test",
     lastName: "Person",
     dateOfBirth: "1980-02-03",
-    pharmacyName: "Example Pharmacy",
-    pharmacyRoi: "Not sure",
+    mailingAddress: "Example Shelter",
+    idCaliforniaId: "Not sure",
   });
   assert.equal(
     note,
@@ -37,11 +37,12 @@ test("the case note contains only what was entered", () => {
       "Intake script",
       "Name and pronouns\n- First name: Test\n- Last name: Person",
       "Date of birth\n- Date of birth: 02/03/1980",
-      "Pharmacy\n- Pharmacy name: Example Pharmacy\n- Release of information (ROI) on file for pharmacy: Not sure",
+      "Mailing address\n- Mailing address: Example Shelter",
+      "ID documents\n- California ID or driver's license: Not sure",
     ].join("\n\n"),
   );
   // Skipped questions leave no trace: no headings, labels, or placeholders.
-  for (const word of ["Mailing", "Emergency", "Insurance", "Medications", "ID documents", "Unknown", "N/A"]) {
+  for (const word of ["Emergency", "Insurance", "Pharmacy", "Medications", "Other case manager", "Unknown", "N/A"]) {
     assert.ok(!note.includes(word), `note should not mention ${word}`);
   }
 });
@@ -70,9 +71,9 @@ test("choice answers outside the list are ignored", () => {
 test("the server rejects bad dates and over-long answers", () => {
   assert.equal(ScriptAnswersSchema.safeParse({ dateOfBirth: "2999-01-01" }).success, false);
   assert.equal(ScriptAnswersSchema.safeParse({ dateOfBirth: "1980-02-30" }).success, false);
-  assert.equal(ScriptAnswersSchema.safeParse({ pharmacyName: "x".repeat(201) }).success, false);
-  const ok = ScriptAnswersSchema.safeParse({ dateOfBirth: "1980-02-03", pharmacyName: " A " });
-  assert.ok(ok.success && ok.data.pharmacyName === "A");
+  assert.equal(ScriptAnswersSchema.safeParse({ emergencyName: "x".repeat(201) }).success, false);
+  const ok = ScriptAnswersSchema.safeParse({ dateOfBirth: "1980-02-03", emergencyName: " A " });
+  assert.ok(ok.success && ok.data.emergencyName === "A");
 });
 
 test("date of birth is shown without time zone shifts", () => {
@@ -166,7 +167,7 @@ test("saving writes to the same fields the request form fills in", () => {
     needs: "Shelter tonight",
     helpToday: "No",
     area: "Redwood City",
-    lgbtqCare: "No",
+    lgbtqCare: "No", // Box only: not written to the profile
     email: "test@example.org",
   });
   const next = applyAnswers(googleClient, a);
@@ -175,7 +176,7 @@ test("saving writes to the same fields the request form fills in", () => {
   assert.equal(next.urgent, false);
   assert.equal(next.city, "Redwood City");
   assert.equal(next.county, "San Mateo");
-  assert.equal(next.profile.lgbtqCare, false);
+  assert.equal(next.profile.lgbtqCare, true); // unchanged: Box-only answers are never saved here
   assert.equal(next.profile.email, "test@example.org");
   assert.equal(next.profile.phone, "555-0100");
 });
@@ -196,14 +197,49 @@ test("the server rejects a bad email", () => {
   assert.equal(ScriptAnswersSchema.safeParse({ email: "not-an-email" }).success, false);
 });
 
-test("the member ID is Box only: never saved, never in the case note", () => {
-  assert.deepEqual(BOX_ONLY_KEYS, ["insuranceMemberId"]);
-  const parsed = ScriptAnswersSchema.safeParse({ insurance: "Medi-Cal", insuranceMemberId: "12345678A" });
-  assert.ok(parsed.success && parsed.data.insuranceMemberId === "");
-  const note = buildCaseNote({ insurance: "Medi-Cal", insuranceMemberId: "12345678A" });
-  assert.ok(!note.includes("12345678A") && !note.includes("Member ID"));
-  assert.equal(buildBoxText({ insuranceMemberId: "12345678A" }), "Member ID: 12345678A");
-  assert.equal(buildBoxText({ insurance: "Medi-Cal" }), "");
+const HEALTH = {
+  urgentNeed: "Example urgent need",
+  lgbtqCare: "Yes",
+  disability: "Yes",
+  accessNeeds: "Example accommodation",
+  primaryCare: "Example Clinic",
+  pcpRoi: "Yes, on file",
+  insurance: "Medi-Cal",
+  insuranceMemberId: "12345678A",
+  pharmacyName: "Example Pharmacy",
+  pharmacyPhone: "555-0101",
+  pharmacyLocation: "1 Example St",
+  pharmacyAddressOnFile: "2 Old St",
+  pharmacyRoi: "No",
+  medications: "Example medication",
+  allergies: "Example allergy",
+  otherInfo: "Example detail",
+};
+
+test("health information is Box only: never saved here, never in the case note", () => {
+  // The fields the app's HIPAA guide (/help/hipaa) says belong in Box.
+  assert.deepEqual([...BOX_ONLY_KEYS].sort(), Object.keys(HEALTH).sort());
+  const parsed = ScriptAnswersSchema.safeParse({ ...HEALTH, firstName: "Test" });
+  assert.ok(parsed.success);
+  for (const k of BOX_ONLY_KEYS) assert.equal(parsed.data[k], "", `${k} should be dropped by the server`);
+  assert.equal(parsed.data.firstName, "Test");
+  const note = buildCaseNote({ ...HEALTH, firstName: "Test" });
+  for (const v of Object.values(HEALTH)) if (v.length > 3) assert.ok(!note.includes(v), `note should not contain "${v}"`);
+  const box = buildBoxText(HEALTH);
+  for (const v of Object.values(HEALTH)) assert.ok(box.includes(v), `Box text should contain "${v}"`);
+  assert.ok(box.startsWith("Intake script: health information"));
+  assert.equal(buildBoxText({ firstName: "Test" }), "");
+});
+
+test("saving never changes health answers already in the profile", () => {
+  const next = applyAnswers(googleClient, cleanAnswers({ ...HEALTH, primaryCare: "Different Clinic" }));
+  assert.equal(next.profile.primaryCare, "Example Clinic");
+});
+
+test("health answers from the request form are shown, to confirm and copy into Box", () => {
+  const a = answersFromClient(googleClient);
+  assert.equal(a.primaryCare, "Example Clinic");
+  assert.ok(buildBoxText(a).includes("Example Clinic"));
 });
 
 test("a member ID saved before it became Box only is not shown again", () => {

@@ -152,7 +152,7 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     say: "What do you need most urgently? Do you need help today? What else can we help with?",
     tip: "Go through the list with them. Needs they chose on the request form are already selected; change any that aren't right.",
     fields: [
-      { key: "urgentNeed", label: "Most urgent need", type: "textarea" },
+      { key: "urgentNeed", label: "Most urgent need", type: "textarea", boxOnly: true },
       { key: "helpToday", label: "Needs help today?", type: "choice", choices: YES_NO },
       { key: "needs", label: "Other needs", type: "multi", choices: NEED_CHOICES },
     ],
@@ -162,7 +162,7 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     title: "LGBTQ+ affirming care",
     group: "form",
     say: "Would you like LGBTQ+ affirming care?",
-    fields: [{ key: "lgbtqCare", label: "Would like LGBTQ+ affirming care?", type: "choice", choices: YES_NO }],
+    fields: [{ key: "lgbtqCare", label: "Would like LGBTQ+ affirming care?", type: "choice", choices: YES_NO, boxOnly: true }],
   },
   {
     key: "disability",
@@ -170,8 +170,8 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     group: "form",
     say: "Do you have a disability, or need any accommodations? If yes, what would help us support you?",
     fields: [
-      { key: "disability", label: "Disability or accommodations?", type: "choice", choices: DISABILITY_ANSWERS },
-      { key: "accessNeeds", label: "What would help us support them", type: "textarea", showIf: { key: "disability", notIn: ["No"] } },
+      { key: "disability", label: "Disability or accommodations?", type: "choice", choices: DISABILITY_ANSWERS, boxOnly: true },
+      { key: "accessNeeds", label: "What would help us support them", type: "textarea", showIf: { key: "disability", notIn: ["No"] }, boxOnly: true },
     ],
   },
   {
@@ -180,8 +180,8 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     group: "form",
     say: "If you have a primary care provider (PCP), what is their information?",
     fields: [
-      { key: "primaryCare", label: "Primary care provider (PCP)", type: "textarea" },
-      { key: "pcpRoi", label: "Release of information (ROI) on file for PCP?", type: "choice", choices: ROI_ANSWERS },
+      { key: "primaryCare", label: "Primary care provider (PCP)", type: "textarea", boxOnly: true },
+      { key: "pcpRoi", label: "Release of information (ROI) on file for PCP?", type: "choice", choices: ROI_ANSWERS, boxOnly: true },
     ],
   },
   {
@@ -215,9 +215,9 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     title: "Insurance",
     group: "care",
     say: "Do you have health insurance? If you have your card, can I see your member ID?",
-    tip: "The member ID is health information: it goes in the client's Box folder, not ConnectCare. You'll get it to copy at the end.",
+    tip: "Insurance details and the member ID are health information: they go in the client's Box folder, not ConnectCare. You'll get them to copy at the end.",
     fields: [
-      { key: "insurance", label: "Insurance", type: "choice", choices: INSURANCE },
+      { key: "insurance", label: "Insurance", type: "choice", choices: INSURANCE, boxOnly: true },
       { key: "insuranceMemberId", label: "Member ID", type: "text", boxOnly: true },
     ],
   },
@@ -228,11 +228,11 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     say: "Which pharmacy do you use to pick up medications? Do you know its phone number or where it is? What address does the pharmacy have on file for you?",
     tip: "An old address on file can hold up refills and mail.",
     fields: [
-      { key: "pharmacyName", label: "Pharmacy name", type: "text" },
-      { key: "pharmacyPhone", label: "Pharmacy phone", type: "tel" },
-      { key: "pharmacyLocation", label: "Pharmacy location (its street address)", type: "text" },
-      { key: "pharmacyAddressOnFile", label: "Client's address on record at the pharmacy", type: "textarea" },
-      { key: "pharmacyRoi", label: "Release of information (ROI) on file for pharmacy?", type: "choice", choices: ROI_ANSWERS },
+      { key: "pharmacyName", label: "Pharmacy name", type: "text", boxOnly: true },
+      { key: "pharmacyPhone", label: "Pharmacy phone", type: "tel", boxOnly: true },
+      { key: "pharmacyLocation", label: "Pharmacy location (its street address)", type: "text", boxOnly: true },
+      { key: "pharmacyAddressOnFile", label: "Client's address on record at the pharmacy", type: "textarea", boxOnly: true },
+      { key: "pharmacyRoi", label: "Release of information (ROI) on file for pharmacy?", type: "choice", choices: ROI_ANSWERS, boxOnly: true },
     ],
   },
   {
@@ -260,8 +260,8 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     group: "care",
     say: "What medications are you taking right now? Are you allergic to any medications or anything else?",
     fields: [
-      { key: "medications", label: "Current medications", type: "textarea" },
-      { key: "allergies", label: "Allergies", type: "textarea" },
+      { key: "medications", label: "Current medications", type: "textarea", boxOnly: true },
+      { key: "allergies", label: "Allergies", type: "textarea", boxOnly: true },
     ],
   },
   {
@@ -280,7 +280,7 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     title: "Anything else",
     group: "end",
     say: "Is there anything else you'd like us to know?",
-    fields: [{ key: "otherInfo", label: "Anything else they'd like us to know", type: "textarea" }],
+    fields: [{ key: "otherInfo", label: "Anything else they'd like us to know", type: "textarea", boxOnly: true }],
   },
   {
     key: "consent",
@@ -437,9 +437,14 @@ export function buildCaseNote(
 /** Box-only answers, to copy into the client's Box folder. Empty when there are none. */
 export function buildBoxText(answers: Partial<ScriptAnswers>): string {
   const a = cleanAnswers(answers);
-  return ALL_FIELDS.filter((f) => f.boxOnly && fieldApplies(f, a) && a[f.key])
-    .map((f) => `${f.label}: ${display(f, a[f.key])}`)
-    .join("\n");
+  const sections: string[] = [];
+  for (const step of SCRIPT_STEPS) {
+    const lines = step.fields
+      .filter((f) => f.boxOnly && fieldApplies(f, a) && a[f.key])
+      .map((f) => `- ${f.label.replace(/\?$/, "")}: ${display(f, a[f.key])}`);
+    if (lines.length) sections.push(`${step.title}\n${lines.join("\n")}`);
+  }
+  return sections.length ? ["Intake script: health information", ...sections].join("\n\n") : "";
 }
 
 // ---------- Mapping to and from the client record ----------
@@ -458,8 +463,11 @@ export function answersFromClient(client: {
   // The Google Form saves "where to find you" and "best time" together, as the script does below.
   const reachLines = (p.howToReach ?? "").split("\n");
   const timeLine = reachLines.find((l) => l.startsWith(BEST_TIME_PREFIX));
-  return withoutBoxOnly(cleanAnswers({
-    ...(p.intakeScript?.answers as Partial<ScriptAnswers> | undefined),
+  // Old script answers may hold Box-only ones saved before they became Box only: never show those again.
+  const stored = withoutBoxOnly(cleanAnswers((p.intakeScript?.answers ?? {}) as Partial<ScriptAnswers>));
+  // Health answers already in the profile (from the request form) are shown so they can be confirmed and copied into Box.
+  return cleanAnswers({
+    ...Object.fromEntries(Object.entries(stored).filter(([, v]) => v)),
     language: p.language,
     firstName: p.firstName === client.clientCode ? "" : p.firstName,
     lastName: p.lastName,
@@ -482,7 +490,7 @@ export function answersFromClient(client: {
     otherInfo: p.otherInfo,
     // Consent is asked fresh each time the script is done.
     consent: "",
-  }));
+  });
 }
 
 /** Script answers that are saved in a profile field of their own (shared with the request form). */
@@ -515,8 +523,10 @@ export const PROFILE_ANSWER_KEYS = [
  */
 export function applyAnswers(
   current: { city: string | null; county: string | null; needs: string[]; urgent: boolean; profile: ClientProfile },
-  a: ScriptAnswers,
+  answers: ScriptAnswers,
 ) {
+  // Health information never goes into ConnectCare, whatever the caller passes.
+  const a = withoutBoxOnly(answers);
   const profile: ClientProfile = { ...current.profile };
   const setText = (key: keyof ClientProfile, v: string) => {
     if (v) (profile as Record<string, unknown>)[key] = v;

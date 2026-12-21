@@ -39,6 +39,7 @@ export function IntakeScript({ defaults, copyOnly, action, markCopied, boxFolder
   const [dirty, setDirty] = useState(false);
   const [copied, setCopied] = useState(false);
   const [boxCopied, setBoxCopied] = useState(false);
+  const [boxConfirmed, setBoxConfirmed] = useState(false);
   const [state, formAction, pending] = useActionState(action, undefined);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -174,7 +175,14 @@ export function IntakeScript({ defaults, copyOnly, action, markCopied, boxFolder
                   )}
                   {boxCopied && <span className="text-emerald-700" role="status">Copied.</span>}
                 </div>
-                <p className="mt-2 text-xs">This disappears when you leave the page, so copy it into Box before saving.</p>
+                <p className="mt-2 text-xs">
+                  Health information stays out of ConnectCare. This disappears when you leave the page, so paste it into their Box
+                  folder before saving.
+                </p>
+                <label className="mt-2 flex items-center gap-2 font-medium">
+                  <input type="checkbox" checked={boxConfirmed} onChange={(e) => setBoxConfirmed(e.target.checked)} />
+                  I put this in the client&apos;s Box folder
+                </label>
               </div>
             )}
             <div>
@@ -253,10 +261,13 @@ export function IntakeScript({ defaults, copyOnly, action, markCopied, boxFolder
                     and record that the client agrees.
                   </p>
                 )}
+                {boxText && !boxConfirmed && (
+                  <p className="text-sm text-amber-900">To save, copy the health information above into Box and check the box.</p>
+                )}
                 {state?.error && <ErrorText>{state.error}</ErrorText>}
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={secondaryButtonClass} onClick={() => go(step - 1)}>← Back</button>
-                  <button className={buttonClass} disabled={pending || answers.consent !== "Yes, agrees"}>
+                  <button className={buttonClass} disabled={pending || answers.consent !== "Yes, agrees" || (!!boxText && !boxConfirmed)}>
                     {pending ? "Saving…" : "Save answers & create case note"}
                   </button>
                 </div>
@@ -278,7 +289,7 @@ function Field({ field, value, onChange }: { field: ScriptField; value: string; 
     const picked = new Set(splitMulti(value));
     return (
       <fieldset>
-        <legend className={labelClass}>{field.label}</legend>
+        <legend className={labelClass}>{field.label}{boxNote}</legend>
         <div className="mt-1 grid gap-1 sm:grid-cols-2">
           {field.choices!.map((c) => (
             <label key={c} className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-stone-800 hover:bg-stone-50">
@@ -302,7 +313,7 @@ function Field({ field, value, onChange }: { field: ScriptField; value: string; 
   if (field.type === "choice") {
     return (
       <fieldset>
-        <legend className={labelClass}>{field.label}</legend>
+        <legend className={labelClass}>{field.label}{boxNote}</legend>
         <div className="mt-1 flex flex-wrap gap-2">
           {field.choices!.map((c) => (
             <button
