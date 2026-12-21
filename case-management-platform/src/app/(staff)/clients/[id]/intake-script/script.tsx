@@ -5,6 +5,7 @@ import { buttonClass, ErrorText, inputClass, labelClass, secondaryButtonClass } 
 import { CONTACT_TYPES } from "@/lib/options";
 import {
   answeredCount,
+  buildBoxText,
   buildCaseNote,
   fieldApplies,
   GROUP_LABELS,
@@ -13,6 +14,7 @@ import {
   splitMulti,
   type ScriptAnswers,
   type ScriptField,
+  withoutBoxOnly,
 } from "@/lib/intake-script";
 import type { ScriptActionState } from "./actions";
 
@@ -23,16 +25,21 @@ function todayLocal() {
 
 const REVIEW = SCRIPT_STEPS.length;
 
-export function IntakeScript({ defaults, copyOnly, action }: {
+export function IntakeScript({ defaults, copyOnly, action, markCopied, boxFolderUrl }: {
   defaults: ScriptAnswers;
   copyOnly: boolean;
   action: (state: ScriptActionState, form: FormData) => Promise<ScriptActionState>;
+  /** Box mode: records that the note was copied into Box (no answers are sent). */
+  markCopied: () => Promise<void>;
+  boxFolderUrl: string | null;
 }) {
   const [answers, setAnswers] = useState<ScriptAnswers>(defaults);
   const [step, setStep] = useState(0);
   const [extra, setExtra] = useState("");
   const [dirty, setDirty] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [boxCopied, setBoxCopied] = useState(false);
+  const [boxConfirmed, setBoxConfirmed] = useState(false);
   const [state, formAction, pending] = useActionState(action, undefined);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -51,7 +58,9 @@ export function IntakeScript({ defaults, copyOnly, action }: {
     setDirty(true);
   };
   const go = (n: number) => setStep(Math.max(0, Math.min(REVIEW, n)));
-  const note = buildCaseNote(answers, extra);
+  // In Box mode the whole note goes into Box, so it can include the Box-only answers.
+  const note = buildCaseNote(answers, extra, { includeBoxOnly: copyOnly });
+  const boxText = copyOnly ? "" : buildBoxText(answers);
   const current = SCRIPT_STEPS[step];
 
   return (
@@ -133,7 +142,8 @@ export function IntakeScript({ defaults, copyOnly, action }: {
           </div>
         ) : (
           <form action={formAction} className="mt-3 space-y-4" onSubmit={() => setDirty(false)}>
-            <input type="hidden" name="answers" value={JSON.stringify(answers)} />
+            {/* Box-only answers (member ID) are never sent to the server. */}
+            <input type="hidden" name="answers" value={JSON.stringify(withoutBoxOnly(answers))} />
             <div>
               <p className={labelClass}>Case note</p>
               <p className="mb-1 text-xs text-stone-600">
@@ -143,6 +153,38 @@ export function IntakeScript({ defaults, copyOnly, action }: {
                 {note}
               </pre>
             </div>
+            {boxText && (
+              <div className="rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
+                <p className="font-semibold">For the client&apos;s Box folder (not saved in ConnectCare)</p>
+                <pre className="mt-1 whitespace-pre-wrap font-sans">{boxText}</pre>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={secondaryButtonClass}
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(boxText);
+                      setBoxCopied(true);
+                    }}
+                  >
+                    Copy for Box
+                  </button>
+                  {boxFolderUrl ? (
+                    <a href={boxFolderUrl} target="_blank" rel="noopener noreferrer" className="underline">Open their Box folder</a>
+                  ) : (
+                    <span className="text-xs">No Box folder linked yet: add it on the client page.</span>
+                  )}
+                  {boxCopied && <span className="text-emerald-700" role="status">Copied.</span>}
+                </div>
+                <p className="mt-2 text-xs">
+                  Health information stays out of ConnectCare. This disappears when you leave the page, so paste it into their Box
+                  folder before saving.
+                </p>
+                <label className="mt-2 flex items-center gap-2 font-medium">
+                  <input type="checkbox" checked={boxConfirmed} onChange={(e) => setBoxConfirmed(e.target.checked)} />
+                  I put this in the client&apos;s Box folder
+                </label>
+              </div>
+            )}
             <div>
               <label htmlFor="extra" className={labelClass}>Anything else from this conversation (optional)</label>
               <textarea
@@ -171,6 +213,18 @@ export function IntakeScript({ defaults, copyOnly, action }: {
                   Copy note for Box
                 </button>
                 {copied && <span className="text-sm text-emerald-700" role="status">Copied. Paste it into the client&apos;s Box folder.</span>}
+                {boxFolderUrl && <a href={boxFolderUrl} target="_blank" rel="noopener noreferrer" className="text-sm underline">Open their Box folder</a>}
+                <button
+                  type="button"
+                  className={secondaryButtonClass}
+                  disabled={!copied}
+                  onClick={async () => {
+                    setDirty(false);
+                    await markCopied();
+                  }}
+                >
+                  It&apos;s in Box: mark intake script done
+                </button>
               </div>
             ) : (
               <>
@@ -207,10 +261,13 @@ export function IntakeScript({ defaults, copyOnly, action }: {
                     and record that the client agrees.
                   </p>
                 )}
+                {boxText && !boxConfirmed && (
+                  <p className="text-sm text-amber-900">To save, copy the health information above into Box and check the box.</p>
+                )}
                 {state?.error && <ErrorText>{state.error}</ErrorText>}
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className={secondaryButtonClass} onClick={() => go(step - 1)}>← Back</button>
-                  <button className={buttonClass} disabled={pending || answers.consent !== "Yes, agrees"}>
+                  <button className={buttonClass} disabled={pending || answers.consent !== "Yes, agrees" || (!!boxText && !boxConfirmed)}>
                     {pending ? "Saving…" : "Save answers & create case note"}
                   </button>
                 </div>
@@ -225,11 +282,14 @@ export function IntakeScript({ defaults, copyOnly, action }: {
 
 function Field({ field, value, onChange }: { field: ScriptField; value: string; onChange: (v: string) => void }) {
   const id = `q-${field.key}`;
+  const boxNote = field.boxOnly && (
+    <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-xs font-medium text-sky-900">Box only: not saved in ConnectCare</span>
+  );
   if (field.type === "multi") {
     const picked = new Set(splitMulti(value));
     return (
       <fieldset>
-        <legend className={labelClass}>{field.label}</legend>
+        <legend className={labelClass}>{field.label}{boxNote}</legend>
         <div className="mt-1 grid gap-1 sm:grid-cols-2">
           {field.choices!.map((c) => (
             <label key={c} className="flex items-center gap-2 rounded-md px-2 py-1 text-sm text-stone-800 hover:bg-stone-50">
@@ -253,7 +313,7 @@ function Field({ field, value, onChange }: { field: ScriptField; value: string; 
   if (field.type === "choice") {
     return (
       <fieldset>
-        <legend className={labelClass}>{field.label}</legend>
+        <legend className={labelClass}>{field.label}{boxNote}</legend>
         <div className="mt-1 flex flex-wrap gap-2">
           {field.choices!.map((c) => (
             <button
@@ -272,7 +332,7 @@ function Field({ field, value, onChange }: { field: ScriptField; value: string; 
   }
   return (
     <div>
-      <label htmlFor={id} className={labelClass}>{field.label}</label>
+      <label htmlFor={id} className={labelClass}>{field.label}{boxNote}</label>
       {field.type === "textarea" ? (
         <textarea id={id} rows={2} className={inputClass} value={value} onChange={(e) => onChange(e.target.value)} />
       ) : (

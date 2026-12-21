@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { phiInBox } from "@/lib/box";
 import { displayName, getClientForUser } from "@/lib/clients";
 import { answersFromClient } from "@/lib/intake-script";
-import { saveIntakeScript } from "./actions";
+import { markIntakeCopiedToBox, saveIntakeScript } from "./actions";
 import { IntakeScript } from "./script";
 import { parseFrom, withFrom } from "@/lib/back-link";
 
@@ -46,7 +46,9 @@ export default async function IntakeScriptPage({ params, searchParams }: {
           saved. <Link href="/help/hipaa" className="underline">What counts as HIPAA information?</Link>
         </p>
       )}
-      <IntakeScript defaults={defaults} copyOnly={copyOnly} action={saveIntakeScript.bind(null, id, from)} />
+      <IntakeScript defaults={defaults} copyOnly={copyOnly} action={saveIntakeScript.bind(null, id, from)}
+        markCopied={markIntakeCopiedToBox.bind(null, id, from)}
+        boxFolderUrl={client.boxFolderUrl} />
     </div>
   );
 }

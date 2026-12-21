@@ -33,6 +33,11 @@ export type ScriptField = {
   choices?: Choice;
   /** Only ask this field when another answer is not one of these values. */
   showIf?: { key: AnswerKey; notIn: readonly string[] };
+  /**
+   * Health information that belongs in the client's Box folder: never sent to or saved in
+   * ConnectCare and never in the case note. The script offers it to copy into Box instead.
+   */
+  boxOnly?: boolean;
 };
 
 export type ScriptStep = {
@@ -147,7 +152,7 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     say: "What do you need most urgently? Do you need help today? What else can we help with?",
     tip: "Go through the list with them. Needs they chose on the request form are already selected; change any that aren't right.",
     fields: [
-      { key: "urgentNeed", label: "Most urgent need", type: "textarea" },
+      { key: "urgentNeed", label: "Most urgent need", type: "textarea", boxOnly: true },
       { key: "helpToday", label: "Needs help today?", type: "choice", choices: YES_NO },
       { key: "needs", label: "Other needs", type: "multi", choices: NEED_CHOICES },
     ],
@@ -157,7 +162,7 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     title: "LGBTQ+ affirming care",
     group: "form",
     say: "Would you like LGBTQ+ affirming care?",
-    fields: [{ key: "lgbtqCare", label: "Would like LGBTQ+ affirming care?", type: "choice", choices: YES_NO }],
+    fields: [{ key: "lgbtqCare", label: "Would like LGBTQ+ affirming care?", type: "choice", choices: YES_NO, boxOnly: true }],
   },
   {
     key: "disability",
@@ -165,8 +170,8 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     group: "form",
     say: "Do you have a disability, or need any accommodations? If yes, what would help us support you?",
     fields: [
-      { key: "disability", label: "Disability or accommodations?", type: "choice", choices: DISABILITY_ANSWERS },
-      { key: "accessNeeds", label: "What would help us support them", type: "textarea", showIf: { key: "disability", notIn: ["No"] } },
+      { key: "disability", label: "Disability or accommodations?", type: "choice", choices: DISABILITY_ANSWERS, boxOnly: true },
+      { key: "accessNeeds", label: "What would help us support them", type: "textarea", showIf: { key: "disability", notIn: ["No"] }, boxOnly: true },
     ],
   },
   {
@@ -175,8 +180,8 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     group: "form",
     say: "If you have a primary care provider (PCP), what is their information?",
     fields: [
-      { key: "primaryCare", label: "Primary care provider (PCP)", type: "textarea" },
-      { key: "pcpRoi", label: "Release of information (ROI) on file for PCP?", type: "choice", choices: ROI_ANSWERS },
+      { key: "primaryCare", label: "Primary care provider (PCP)", type: "textarea", boxOnly: true },
+      { key: "pcpRoi", label: "Release of information (ROI) on file for PCP?", type: "choice", choices: ROI_ANSWERS, boxOnly: true },
     ],
   },
   {
@@ -210,9 +215,10 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     title: "Insurance",
     group: "care",
     say: "Do you have health insurance? If you have your card, can I see your member ID?",
+    tip: "Insurance details and the member ID are health information: they go in the client's Box folder, not ConnectCare. You'll get them to copy at the end.",
     fields: [
-      { key: "insurance", label: "Insurance", type: "choice", choices: INSURANCE },
-      { key: "insuranceMemberId", label: "Member ID", type: "text" },
+      { key: "insurance", label: "Insurance", type: "choice", choices: INSURANCE, boxOnly: true },
+      { key: "insuranceMemberId", label: "Member ID", type: "text", boxOnly: true },
     ],
   },
   {
@@ -222,11 +228,11 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     say: "Which pharmacy do you use to pick up medications? Do you know its phone number or where it is? What address does the pharmacy have on file for you?",
     tip: "An old address on file can hold up refills and mail.",
     fields: [
-      { key: "pharmacyName", label: "Pharmacy name", type: "text" },
-      { key: "pharmacyPhone", label: "Pharmacy phone", type: "tel" },
-      { key: "pharmacyLocation", label: "Pharmacy location (its street address)", type: "text" },
-      { key: "pharmacyAddressOnFile", label: "Client's address on record at the pharmacy", type: "textarea" },
-      { key: "pharmacyRoi", label: "Release of information (ROI) on file for pharmacy?", type: "choice", choices: ROI_ANSWERS },
+      { key: "pharmacyName", label: "Pharmacy name", type: "text", boxOnly: true },
+      { key: "pharmacyPhone", label: "Pharmacy phone", type: "tel", boxOnly: true },
+      { key: "pharmacyLocation", label: "Pharmacy location (its street address)", type: "text", boxOnly: true },
+      { key: "pharmacyAddressOnFile", label: "Client's address on record at the pharmacy", type: "textarea", boxOnly: true },
+      { key: "pharmacyRoi", label: "Release of information (ROI) on file for pharmacy?", type: "choice", choices: ROI_ANSWERS, boxOnly: true },
     ],
   },
   {
@@ -254,8 +260,8 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     group: "care",
     say: "What medications are you taking right now? Are you allergic to any medications or anything else?",
     fields: [
-      { key: "medications", label: "Current medications", type: "textarea" },
-      { key: "allergies", label: "Allergies", type: "textarea" },
+      { key: "medications", label: "Current medications", type: "textarea", boxOnly: true },
+      { key: "allergies", label: "Allergies", type: "textarea", boxOnly: true },
     ],
   },
   {
@@ -274,7 +280,7 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     title: "Anything else",
     group: "end",
     say: "Is there anything else you'd like us to know?",
-    fields: [{ key: "otherInfo", label: "Anything else they'd like us to know", type: "textarea" }],
+    fields: [{ key: "otherInfo", label: "Anything else they'd like us to know", type: "textarea", boxOnly: true }],
   },
   {
     key: "consent",
@@ -293,6 +299,16 @@ export const GROUP_LABELS: Record<ScriptStep["group"], string> = {
 };
 
 export const ALL_FIELDS: ScriptField[] = SCRIPT_STEPS.flatMap((s) => s.fields);
+
+/** Answers that go in Box only (see ScriptField.boxOnly). */
+export const BOX_ONLY_KEYS: AnswerKey[] = ALL_FIELDS.filter((f) => f.boxOnly).map((f) => f.key);
+
+/** The answers without Box-only ones: what may be sent to and saved in ConnectCare. */
+export function withoutBoxOnly(a: ScriptAnswers): ScriptAnswers {
+  const out = { ...a };
+  for (const k of BOX_ONLY_KEYS) out[k] = "";
+  return out;
+}
 
 export const splitMulti = (v: string) => v.split(MULTI_SEPARATOR).map((s) => s.trim()).filter(Boolean);
 export const joinMulti = (items: readonly string[]) => items.join(MULTI_SEPARATOR);
@@ -359,7 +375,8 @@ export const ScriptAnswersSchema = z
       ANSWER_KEYS.map((k) => [k, z.string().max(LIMITS[k] ?? 200, `${labelFor(k)} is too long.`).optional()]),
     ) as Record<AnswerKey, z.ZodOptional<z.ZodString>>,
   )
-  .transform((a) => cleanAnswers(a))
+  // Box-only answers are dropped even if a browser sends them: they are never stored here.
+  .transform((a) => withoutBoxOnly(cleanAnswers(a)))
   .refine((a) => !a.dateOfBirth || validIsoDate(a.dateOfBirth), {
     message: "Date of birth: enter a real date in the past.",
     path: ["dateOfBirth"],
@@ -397,8 +414,13 @@ function display(f: ScriptField, v: string): string {
  * The case note text. Contains only the coordinator's answers, grouped by step, plus the
  * coordinator's own extra notes if they wrote any. Steps with no answers are left out.
  */
-export function buildCaseNote(answers: Partial<ScriptAnswers>, extra?: string): string {
-  const a = cleanAnswers(answers);
+export function buildCaseNote(
+  answers: Partial<ScriptAnswers>,
+  extra?: string,
+  /** Only for a note that is itself going into Box (Box mode): include Box-only answers. */
+  opts: { includeBoxOnly?: boolean } = {},
+): string {
+  const a = opts.includeBoxOnly ? cleanAnswers(answers) : withoutBoxOnly(cleanAnswers(answers));
   const sections: string[] = [];
   for (const step of SCRIPT_STEPS) {
     const lines = step.fields
@@ -410,6 +432,19 @@ export function buildCaseNote(answers: Partial<ScriptAnswers>, extra?: string): 
   if (extraText) sections.push(`Coordinator notes\n${extraText}`);
   if (sections.length === 0) return "Intake script: no questions answered.";
   return ["Intake script", ...sections].join("\n\n");
+}
+
+/** Box-only answers, to copy into the client's Box folder. Empty when there are none. */
+export function buildBoxText(answers: Partial<ScriptAnswers>): string {
+  const a = cleanAnswers(answers);
+  const sections: string[] = [];
+  for (const step of SCRIPT_STEPS) {
+    const lines = step.fields
+      .filter((f) => f.boxOnly && fieldApplies(f, a) && a[f.key])
+      .map((f) => `- ${f.label.replace(/\?$/, "")}: ${display(f, a[f.key])}`);
+    if (lines.length) sections.push(`${step.title}\n${lines.join("\n")}`);
+  }
+  return sections.length ? ["Intake script: health information", ...sections].join("\n\n") : "";
 }
 
 // ---------- Mapping to and from the client record ----------
@@ -428,8 +463,11 @@ export function answersFromClient(client: {
   // The Google Form saves "where to find you" and "best time" together, as the script does below.
   const reachLines = (p.howToReach ?? "").split("\n");
   const timeLine = reachLines.find((l) => l.startsWith(BEST_TIME_PREFIX));
+  // Old script answers may hold Box-only ones saved before they became Box only: never show those again.
+  const stored = withoutBoxOnly(cleanAnswers((p.intakeScript?.answers ?? {}) as Partial<ScriptAnswers>));
+  // Health answers already in the profile (from the request form) are shown so they can be confirmed and copied into Box.
   return cleanAnswers({
-    ...(p.intakeScript?.answers as Partial<ScriptAnswers> | undefined),
+    ...Object.fromEntries(Object.entries(stored).filter(([, v]) => v)),
     language: p.language,
     firstName: p.firstName === client.clientCode ? "" : p.firstName,
     lastName: p.lastName,
@@ -485,8 +523,10 @@ export const PROFILE_ANSWER_KEYS = [
  */
 export function applyAnswers(
   current: { city: string | null; county: string | null; needs: string[]; urgent: boolean; profile: ClientProfile },
-  a: ScriptAnswers,
+  answers: ScriptAnswers,
 ) {
+  // Health information never goes into ConnectCare, whatever the caller passes.
+  const a = withoutBoxOnly(answers);
   const profile: ClientProfile = { ...current.profile };
   const setText = (key: keyof ClientProfile, v: string) => {
     if (v) (profile as Record<string, unknown>)[key] = v;

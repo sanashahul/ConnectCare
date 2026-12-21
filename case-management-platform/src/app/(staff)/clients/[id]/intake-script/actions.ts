@@ -106,3 +106,17 @@ export async function saveIntakeScript(
   for (const path of [`/clients/${clientId}`, "/dashboard", "/clients"]) revalidatePath(path);
   redirect(withFrom(`/clients/${clientId}?log=1#log`, parseFrom(from)));
 }
+
+/**
+ * Box mode, or this client's HIPAA information is in Box: nothing from the script is stored here.
+ * The coordinator confirms they copied the note into Box, which ticks "Do the intake script" off
+ * the Getting started checklist. Only the fact is recorded (audit log), never any answers.
+ */
+export async function markIntakeCopiedToBox(clientId: string, from: string | null): Promise<void> {
+  const user = await requireUser();
+  const client = await getClientForUser(user, clientId);
+  if (!client) notFound();
+  await audit({ userId: user.id, action: "client.intake_script_copied_to_box", clientId });
+  for (const path of [`/clients/${clientId}`, "/dashboard"]) revalidatePath(path);
+  redirect(withFrom(`/clients/${clientId}`, parseFrom(from)));
+}

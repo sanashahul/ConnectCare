@@ -1,11 +1,16 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { PageHeader } from "@/components/ui";
+import { Card, PageHeader } from "@/components/ui";
 import { audit } from "@/lib/audit";
 import { requireSupervisor } from "@/lib/auth";
 import { todayIso } from "@/lib/followups";
 import { HomeMain, loadHome, OwnTodos } from "../../dashboard/home";
+import { loadCheckIns } from "@/lib/check-ins";
+import { addCheckIn } from "../../check-ins/actions";
+import { CheckInHistory, OpenActionItems } from "../../check-ins/check-ins";
+import { CheckInForm } from "../../check-ins/forms";
 
 /** A supervisor's read-only view of a case manager's Home, exactly as they see it. */
 export default async function TeamMemberHome({ params }: { params: Promise<{ id: string }> }) {
@@ -15,7 +20,7 @@ export default async function TeamMemberHome({ params }: { params: Promise<{ id:
   const member = await db.query.users.findFirst({ where: eq(schema.users.id, id) });
   if (!member) notFound();
   const today = todayIso();
-  const home = await loadHome(member, today);
+  const [home, checkIns] = await Promise.all([loadHome(member, today), member.role === "case_manager" ? loadCheckIns(id) : []]);
   await audit({ userId: supervisor.id, action: "team.viewed_home", detail: { targetUserId: id } });
   const first = member.name.split(" ")[0];
 
@@ -26,6 +31,21 @@ export default async function TeamMemberHome({ params }: { params: Promise<{ id:
         title={`${member.name}'s Home`}
         subtitle={`${home.cards.length} client${home.cards.length === 1 ? "" : "s"}${home.attention ? ` · ${home.attention} need${home.attention === 1 ? "s" : ""} attention` : ""}. View only: this is what ${first} sees.`}
       />
+      {member.role === "case_manager" && (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Card title="Record a check-in" className="lg:col-span-2">
+            <CheckInForm action={addCheckIn.bind(null, id)} firstName={first} />
+          </Card>
+          <div className="space-y-6">
+            <Card title="Open action items">
+              <OpenActionItems checkIns={checkIns} today={today} />
+            </Card>
+            <Card title={`Check-ins with ${first}`} actions={<Link href={`/notes?who=${id}`} className="text-sm text-brand-700 hover:underline">All notes →</Link>}>
+              <CheckInHistory checkIns={checkIns} today={today} viewerId={supervisor.id} />
+            </Card>
+          </div>
+        </div>
+      )}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <HomeMain data={home} today={today} readOnly ownerName={first} from={id} />

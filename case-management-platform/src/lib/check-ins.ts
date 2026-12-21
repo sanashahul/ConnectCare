@@ -1,0 +1,118 @@
+import { asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
+import { db, schema } from "@/db";
+import { decryptString } from "./crypto";
+import type { Actor } from "./access";
+import { MAX_ACTIONS } from "./check-in-limits";
+
+// Supervisor check-ins with a case manager: what was discussed and the next action items.
+// The same records, with no case manager (memberId null), are supervisor notes: meetings
+// or anything else not about one case manager. Only supervisors see those.
+
+/** Supervisors see everything; a case manager sees only check-ins with them, never supervisor notes. */
+export function canViewCheckIns(actor: Actor, memberId: string | null): boolean {
+  if (actor.role === "supervisor") return true;
+  return actor.role === "case_manager" && memberId !== null && actor.id === memberId;
+}
+
+/** Either side can tick an action item off (or back on). */
+export const canCompleteAction = canViewCheckIns;
+
+const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+
+export const CheckInSchema = z.object({
+  checkInDate: z.string().regex(isoDate, "Pick a date."),
+  topic: z.string().trim().max(200, "The topic is too long (200 characters max).").transform((v) => v || null),
+  notes: z.string().trim().min(1, "Write your notes.").max(10_000, "The notes are too long."),
+  actions: z
+    .array(
+      z.object({
+        text: z.string().trim().max(500, "An action item is too long (500 characters max)."),
+        dueDate: z.string().optional().transform((v) => (v && isoDate.test(v) ? v : null)),
+      }),
+    )
+    .max(MAX_ACTIONS, `Up to ${MAX_ACTIONS} action items.`)
+    // Rows left blank are ignored.
+    .transform((rows) => rows.filter((r) => r.text.length > 0)),
+});
+export type CheckInInput = z.infer<typeof CheckInSchema>;
+
+/** Reads the form: notes plus repeated actionText / actionDue fields, one pair per row. */
+export function readCheckInForm(form: FormData) {
+  const texts = form.getAll("actionText").map(String);
+  const dues = form.getAll("actionDue").map(String);
+  return CheckInSchema.safeParse({
+    checkInDate: form.get("checkInDate"),
+    topic: form.get("topic") ?? "",
+    notes: form.get("notes") ?? "",
+    actions: texts.map((text, i) => ({ text, dueDate: dues[i] })),
+  });
+}
+
+export type CheckInAction = { id: string; text: string; dueDate: string | null; doneAt: Date | null; doneBy: string | null };
+export type CheckIn = {
+  id: string;
+  checkInDate: string;
+  topic: string | null;
+  notes: string;
+  /** The care coordinator it's with, or null for a supervisor-only note. */
+  memberId: string | null;
+  memberName: string | null;
+  authorId: string;
+  authorName: string;
+  createdAt: Date;
+  actions: CheckInAction[];
+};
+
+/**
+ * Check-ins and supervisor notes, newest first, with their action items.
+ * A member id gives that case manager's check-ins; null gives the supervisor-only notes;
+ * "all" gives both (the supervisor Notes tab). Callers check canViewCheckIns first
+ * ("all" and null are for supervisors only).
+ */
+export async function loadCheckIns(memberId: string | null | "all"): Promise<CheckIn[]> {
+  const member = alias(schema.users, "member");
+  const base = db
+    .select({ c: schema.checkIns, authorName: schema.users.name, memberName: member.name })
+    .from(schema.checkIns)
+    .innerJoin(schema.users, eq(schema.checkIns.authorId, schema.users.id))
+    .leftJoin(member, eq(schema.checkIns.memberId, member.id));
+  const filtered =
+    memberId === "all"
+      ? base
+      : base.where(memberId === null ? isNull(schema.checkIns.memberId) : eq(schema.checkIns.memberId, memberId));
+  const rows = await filtered.orderBy(desc(schema.checkIns.checkInDate), desc(schema.checkIns.createdAt));
+  if (rows.length === 0) return [];
+  const actionRows = await db
+    .select({ a: schema.checkInActions, doneBy: schema.users.name })
+    .from(schema.checkInActions)
+    .leftJoin(schema.users, eq(schema.checkInActions.doneById, schema.users.id))
+    .where(inArray(schema.checkInActions.checkInId, rows.map((r) => r.c.id)))
+    .orderBy(asc(schema.checkInActions.createdAt));
+  const byCheckIn = new Map<string, CheckInAction[]>();
+  for (const { a, doneBy } of actionRows) {
+    const list = byCheckIn.get(a.checkInId) ?? [];
+    list.push({ id: a.id, text: decryptString(a.textEnc), dueDate: a.dueDate, doneAt: a.doneAt, doneBy });
+    byCheckIn.set(a.checkInId, list);
+  }
+  return rows.map(({ c, authorName, memberName }) => ({
+    id: c.id,
+    checkInDate: c.checkInDate,
+    topic: c.topicEnc ? decryptString(c.topicEnc) : null,
+    notes: decryptString(c.notesEnc),
+    authorId: c.authorId,
+    authorName,
+    memberId: c.memberId,
+    memberName,
+    createdAt: c.createdAt,
+    actions: byCheckIn.get(c.id) ?? [],
+  }));
+}
+
+/** Action items not done yet, soonest due first (no due date last), with the date of the check-in they came from. */
+export function openActions(checkIns: CheckIn[]): (CheckInAction & { checkInDate: string; memberName: string | null })[] {
+  return checkIns
+    .flatMap((c) => c.actions.filter((a) => !a.doneAt).map((a) => ({ ...a, checkInDate: c.checkInDate, memberName: c.memberName })))
+    .sort((x, y) => (x.dueDate ?? "9999") .localeCompare(y.dueDate ?? "9999") || x.checkInDate.localeCompare(y.checkInDate));
+}

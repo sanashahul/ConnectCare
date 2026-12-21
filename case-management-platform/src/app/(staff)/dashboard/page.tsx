@@ -9,6 +9,8 @@ import { contactSummaries, daysNotReached } from "@/lib/contacts";
 import { caseManagers, todayIso } from "@/lib/followups";
 import { listThreads } from "@/lib/messages";
 import { needLabel, NOT_REACHED_DAYS } from "@/lib/options";
+import { canViewCheckIns, loadCheckIns } from "@/lib/check-ins";
+import { CheckInHistory, OpenActionItems } from "../check-ins/check-ins";
 import { HomeMain, loadHome, OwnTodos } from "./home";
 
 /**
@@ -20,10 +22,12 @@ export default async function DashboardPage() {
   const supervisor = user.role === "supervisor";
   const today = todayIso();
 
-  const [home, threads, active] = await Promise.all([
+  const [home, threads, active, checkIns] = await Promise.all([
     loadHome(user, today),
     listThreads(user, { resolved: false, limit: 5 }),
     supervisor ? listClientsForUser(user, { statuses: ["active", "new"] }) : Promise.resolve([]),
+    // A case manager's own check-ins with their supervisor.
+    !supervisor && canViewCheckIns(user, user.id) ? loadCheckIns(user.id) : Promise.resolve([]),
   ]);
   const showMine = !supervisor || home.cards.length > 0;
 
@@ -44,6 +48,14 @@ export default async function DashboardPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">{showMine && <HomeMain data={home} today={today} />}</div>
         <div className="space-y-6">
+          {!supervisor && (
+            <Card title="Check-ins with your supervisor">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-500">Open action items</h3>
+              <OpenActionItems checkIns={checkIns} today={today} />
+              <h3 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-stone-500">Notes</h3>
+              <CheckInHistory checkIns={checkIns} today={today} viewerId={user.id} limit={5} />
+            </Card>
+          )}
           <OwnTodos data={home} today={today} />
           <MessagesCard threads={threads} supervisor={supervisor} />
         </div>
