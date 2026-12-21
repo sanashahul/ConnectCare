@@ -33,6 +33,11 @@ export type ScriptField = {
   choices?: Choice;
   /** Only ask this field when another answer is not one of these values. */
   showIf?: { key: AnswerKey; notIn: readonly string[] };
+  /**
+   * Health information that belongs in the client's Box folder: never sent to or saved in
+   * ConnectCare and never in the case note. The script offers it to copy into Box instead.
+   */
+  boxOnly?: boolean;
 };
 
 export type ScriptStep = {
@@ -210,9 +215,10 @@ export const SCRIPT_STEPS: ScriptStep[] = [
     title: "Insurance",
     group: "care",
     say: "Do you have health insurance? If you have your card, can I see your member ID?",
+    tip: "The member ID is health information: it goes in the client's Box folder, not ConnectCare. You'll get it to copy at the end.",
     fields: [
       { key: "insurance", label: "Insurance", type: "choice", choices: INSURANCE },
-      { key: "insuranceMemberId", label: "Member ID", type: "text" },
+      { key: "insuranceMemberId", label: "Member ID", type: "text", boxOnly: true },
     ],
   },
   {
@@ -294,6 +300,16 @@ export const GROUP_LABELS: Record<ScriptStep["group"], string> = {
 
 export const ALL_FIELDS: ScriptField[] = SCRIPT_STEPS.flatMap((s) => s.fields);
 
+/** Answers that go in Box only (see ScriptField.boxOnly). */
+export const BOX_ONLY_KEYS: AnswerKey[] = ALL_FIELDS.filter((f) => f.boxOnly).map((f) => f.key);
+
+/** The answers without Box-only ones: what may be sent to and saved in ConnectCare. */
+export function withoutBoxOnly(a: ScriptAnswers): ScriptAnswers {
+  const out = { ...a };
+  for (const k of BOX_ONLY_KEYS) out[k] = "";
+  return out;
+}
+
 export const splitMulti = (v: string) => v.split(MULTI_SEPARATOR).map((s) => s.trim()).filter(Boolean);
 export const joinMulti = (items: readonly string[]) => items.join(MULTI_SEPARATOR);
 
@@ -359,7 +375,8 @@ export const ScriptAnswersSchema = z
       ANSWER_KEYS.map((k) => [k, z.string().max(LIMITS[k] ?? 200, `${labelFor(k)} is too long.`).optional()]),
     ) as Record<AnswerKey, z.ZodOptional<z.ZodString>>,
   )
-  .transform((a) => cleanAnswers(a))
+  // Box-only answers are dropped even if a browser sends them: they are never stored here.
+  .transform((a) => withoutBoxOnly(cleanAnswers(a)))
   .refine((a) => !a.dateOfBirth || validIsoDate(a.dateOfBirth), {
     message: "Date of birth: enter a real date in the past.",
     path: ["dateOfBirth"],
@@ -397,8 +414,13 @@ function display(f: ScriptField, v: string): string {
  * The case note text. Contains only the coordinator's answers, grouped by step, plus the
  * coordinator's own extra notes if they wrote any. Steps with no answers are left out.
  */
-export function buildCaseNote(answers: Partial<ScriptAnswers>, extra?: string): string {
-  const a = cleanAnswers(answers);
+export function buildCaseNote(
+  answers: Partial<ScriptAnswers>,
+  extra?: string,
+  /** Only for a note that is itself going into Box (Box mode): include Box-only answers. */
+  opts: { includeBoxOnly?: boolean } = {},
+): string {
+  const a = opts.includeBoxOnly ? cleanAnswers(answers) : withoutBoxOnly(cleanAnswers(answers));
   const sections: string[] = [];
   for (const step of SCRIPT_STEPS) {
     const lines = step.fields
@@ -410,6 +432,14 @@ export function buildCaseNote(answers: Partial<ScriptAnswers>, extra?: string): 
   if (extraText) sections.push(`Coordinator notes\n${extraText}`);
   if (sections.length === 0) return "Intake script: no questions answered.";
   return ["Intake script", ...sections].join("\n\n");
+}
+
+/** Box-only answers, to copy into the client's Box folder. Empty when there are none. */
+export function buildBoxText(answers: Partial<ScriptAnswers>): string {
+  const a = cleanAnswers(answers);
+  return ALL_FIELDS.filter((f) => f.boxOnly && fieldApplies(f, a) && a[f.key])
+    .map((f) => `${f.label}: ${display(f, a[f.key])}`)
+    .join("\n");
 }
 
 // ---------- Mapping to and from the client record ----------
@@ -428,7 +458,7 @@ export function answersFromClient(client: {
   // The Google Form saves "where to find you" and "best time" together, as the script does below.
   const reachLines = (p.howToReach ?? "").split("\n");
   const timeLine = reachLines.find((l) => l.startsWith(BEST_TIME_PREFIX));
-  return cleanAnswers({
+  return withoutBoxOnly(cleanAnswers({
     ...(p.intakeScript?.answers as Partial<ScriptAnswers> | undefined),
     language: p.language,
     firstName: p.firstName === client.clientCode ? "" : p.firstName,
@@ -452,7 +482,7 @@ export function answersFromClient(client: {
     otherInfo: p.otherInfo,
     // Consent is asked fresh each time the script is done.
     consent: "",
-  });
+  }));
 }
 
 /** Script answers that are saved in a profile field of their own (shared with the request form). */

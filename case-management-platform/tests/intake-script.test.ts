@@ -7,6 +7,8 @@ import {
   ALL_FIELDS,
   answersFromClient,
   applyAnswers,
+  BOX_ONLY_KEYS,
+  buildBoxText,
   ANSWER_KEYS,
   buildCaseNote,
   cleanAnswers,
@@ -192,4 +194,26 @@ test("needs are listed by name in the note", () => {
 
 test("the server rejects a bad email", () => {
   assert.equal(ScriptAnswersSchema.safeParse({ email: "not-an-email" }).success, false);
+});
+
+test("the member ID is Box only: never saved, never in the case note", () => {
+  assert.deepEqual(BOX_ONLY_KEYS, ["insuranceMemberId"]);
+  const parsed = ScriptAnswersSchema.safeParse({ insurance: "Medi-Cal", insuranceMemberId: "12345678A" });
+  assert.ok(parsed.success && parsed.data.insuranceMemberId === "");
+  const note = buildCaseNote({ insurance: "Medi-Cal", insuranceMemberId: "12345678A" });
+  assert.ok(!note.includes("12345678A") && !note.includes("Member ID"));
+  assert.equal(buildBoxText({ insuranceMemberId: "12345678A" }), "Member ID: 12345678A");
+  assert.equal(buildBoxText({ insurance: "Medi-Cal" }), "");
+});
+
+test("a member ID saved before it became Box only is not shown again", () => {
+  const a = answersFromClient({
+    ...googleClient,
+    profile: { ...googleClient.profile, intakeScript: { answers: { insuranceMemberId: "OLD1" }, completedAt: "", completedBy: "" } },
+  });
+  assert.equal(a.insuranceMemberId, "");
+});
+
+test("in Box mode the copied note can include the member ID, since all of it goes into Box", () => {
+  assert.ok(buildCaseNote({ insuranceMemberId: "12345678A" }, undefined, { includeBoxOnly: true }).includes("Member ID: 12345678A"));
 });

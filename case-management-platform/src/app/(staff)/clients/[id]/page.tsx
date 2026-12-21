@@ -15,7 +15,7 @@ import { contactSummaries, daysNotReached, type ContactSummary } from "@/lib/con
 import { GETTING_STARTED_STEPS, gettingStartedFor, showGettingStarted, type GettingStarted } from "@/lib/getting-started";
 import { decryptPlanBody } from "@/lib/plan";
 import { nextStep } from "@/lib/plan-order";
-import { confirmNeeds, deleteClient, deleteNote, setClientStatus } from "../actions";
+import { deleteClient, deleteNote, setClientStatus } from "../actions";
 import { CarePlan, StepCard, type PlanStep } from "./care-plan";
 import { AddPlanItemForm, EditableNote, NoteForm } from "./forms";
 import { BoxFolder } from "./box-folder";
@@ -118,15 +118,20 @@ export default async function ClientPage({ params, searchParams }: {
             Intake script done {formatDate(p.intakeScript.completedAt)} by {p.intakeScript.completedBy}.{" "}
             <Link href={withFrom(`/clients/${id}/intake-script`, fromMember?.id)} className="text-brand-700 underline">Review or redo</Link>
           </p>
+        ) : gs?.done.intake ? (
+          <p className="mb-3 text-sm text-stone-600">
+            Intake script done; the answers are in their Box folder.{" "}
+            <Link href={withFrom(`/clients/${id}/intake-script`, fromMember?.id)} className="text-brand-700 underline">Redo</Link>
+          </p>
         ) : (
-          client.status !== "closed" && !(showGettingStarted(client, gs) && !gs?.done.needs) && (
+          client.status !== "closed" && !showGettingStarted(client, gs) && (
             <p className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
               No intake script yet. It asks the standard questions and becomes the first case note.
               <Link href={withFrom(`/clients/${id}/intake-script`, fromMember?.id)} className={smallButtonClass}>Start intake script</Link>
             </p>
           )
         )}
-        {showGettingStarted(client, gs) && <GettingStartedList clientId={id} gs={gs!} needs={matchingNeeds(client)} logHref={logHref} from={fromMember?.id} />}
+        {showGettingStarted(client, gs) && <GettingStartedList clientId={id} gs={gs!} from={fromMember?.id} />}
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-stone-500">Next step</h3>
@@ -285,8 +290,8 @@ export default async function ClientPage({ params, searchParams }: {
   );
 }
 
-/** "Getting started" for a newly assigned client: four steps, each with the button that does it (step 2 is the intake script). */
-function GettingStartedList({ clientId, gs, needs, logHref, from }: { clientId: string; gs: GettingStarted; needs: string[]; logHref: string; from?: string }) {
+/** "Getting started" for a newly assigned client: three steps, each with the button that does it. */
+function GettingStartedList({ clientId, gs, from }: { clientId: string; gs: GettingStarted; from?: string }) {
   return (
     <div className="mb-4 rounded-md border border-sky-200 bg-sky-50 p-3">
       <p className="text-sm font-semibold text-sky-950">Getting started: {gs.count} of {GETTING_STARTED_STEPS.length} done</p>
@@ -303,18 +308,8 @@ function GettingStartedList({ clientId, gs, needs, logHref, from }: { clientId: 
                 {done ? "✓" : i + 1}
               </span>
               <span className={done ? "line-through" : isNext ? "font-semibold" : ""}>{s.label}</span>
-              {!done && s.key === "met" && <Link href={logHref} className={smallButtonClass}>Log contact</Link>}
-              {!done && s.key === "needs" && (
-                <span className="flex flex-wrap items-center gap-2">
-                  <Link href={withFrom(`/clients/${clientId}/intake-script`, from)} className={smallButtonClass}>Start intake script</Link>
-                  <span className="text-xs text-stone-600">
-                    or, if you only need to check their needs ({needs.map(needLabel).join(", ") || "none listed yet"}):
-                  </span>
-                  <form action={confirmNeeds}>
-                    <input type="hidden" name="clientId" value={clientId} />
-                    <button className={smallButtonClass}>These are right ✓</button>
-                  </form>
-                </span>
+              {!done && s.key === "intake" && (
+                <Link href={withFrom(`/clients/${clientId}/intake-script`, from)} className={smallButtonClass}>Start intake script</Link>
               )}
               {!done && s.key === "plan" && (
                 <span className="flex gap-2">
