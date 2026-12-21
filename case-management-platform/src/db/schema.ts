@@ -321,10 +321,13 @@ export const checkIns = pgTable(
   "check_ins",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    // The case manager the check-in was with.
-    memberId: uuid("member_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    // The case manager the check-in was with. Null for a supervisor note not tied to
+    // one case manager; those are visible to supervisors only.
+    memberId: uuid("member_id").references(() => users.id, { onDelete: "cascade" }),
     authorId: uuid("author_id").notNull().references(() => users.id),
     checkInDate: date("check_in_date").notNull(),
+    // Optional topic, e.g. "Team meeting". Encrypted like the notes.
+    topicEnc: text("topic_enc"),
     // What was discussed. May mention clients, so it is encrypted.
     notesEnc: text("notes_enc").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -339,8 +342,8 @@ export const checkInActions = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     checkInId: uuid("check_in_id").notNull().references(() => checkIns.id, { onDelete: "cascade" }),
-    // Same as the check-in's memberId, so a case manager's open items are one lookup.
-    memberId: uuid("member_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    // Same as the check-in's memberId (null for a supervisor note), so a case manager's open items are one lookup.
+    memberId: uuid("member_id").references(() => users.id, { onDelete: "cascade" }),
     textEnc: text("text_enc").notNull(),
     dueDate: date("due_date"),
     doneAt: timestamp("done_at", { withTimezone: true }),

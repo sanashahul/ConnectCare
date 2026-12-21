@@ -50,7 +50,7 @@ test("a check-in needs a date and notes", () => {
 });
 
 test("open action items: not done, soonest due first, undated last", () => {
-  const base = { notes: "", authorId: CM, authorName: "S", createdAt: new Date() };
+  const base = { topic: null, notes: "", authorId: CM, authorName: "S", createdAt: new Date() };
   const checkIns: CheckIn[] = [
     {
       ...base,
@@ -66,4 +66,23 @@ test("open action items: not done, soonest due first, undated last", () => {
   ];
   assert.deepEqual(openActions(checkIns).map((a) => a.text), ["Sooner", "Later", "No date"]);
   assert.equal(openActions(checkIns)[0].checkInDate, "2026-12-14");
+});
+
+test("supervisor notes (no case manager) are for supervisors only", () => {
+  assert.equal(canViewCheckIns({ id: OTHER, role: "supervisor" }, null), true);
+  assert.equal(canViewCheckIns({ id: CM, role: "case_manager" }, null), false);
+  assert.equal(canCompleteAction({ id: CM, role: "case_manager" }, null), false);
+  assert.equal(canCompleteAction({ id: OTHER, role: "supervisor" }, null), true);
+});
+
+test("the topic is optional and trimmed", () => {
+  const blank = readCheckInForm(form([["checkInDate", "2026-12-21"], ["notes", "Team meeting notes"], ["topic", "  "]]));
+  assert.ok(blank.success);
+  assert.equal(blank.data.topic, null);
+  const missing = readCheckInForm(form([["checkInDate", "2026-12-21"], ["notes", "x"]]));
+  assert.ok(missing.success);
+  assert.equal(missing.data.topic, null);
+  const given = readCheckInForm(form([["checkInDate", "2026-12-21"], ["notes", "x"], ["topic", " Team meeting "]]));
+  assert.ok(given.success);
+  assert.equal(given.data.topic, "Team meeting");
 });

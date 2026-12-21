@@ -3,7 +3,9 @@ import { openActions, type CheckIn, type CheckInAction } from "@/lib/check-ins";
 import { deleteCheckIn } from "./actions";
 import { ActionCheckbox } from "./forms";
 
-function ActionLine({ a, today, from }: { a: CheckInAction; today: string; from?: string }) {
+type Kind = "check-in" | "note";
+
+function ActionLine({ a, today, from, kind = "check-in" }: { a: CheckInAction; today: string; from?: string; kind?: Kind }) {
   const overdue = !a.doneAt && a.dueDate && a.dueDate < today;
   return (
     <li className="flex items-start gap-2 text-sm">
@@ -15,27 +17,34 @@ function ActionLine({ a, today, from }: { a: CheckInAction; today: string; from?
             {overdue ? "Overdue: " : "Due "}{formatDate(a.dueDate)}
           </span>
         )}
-        {from && <span className="ml-2 text-xs text-stone-500">from {formatDate(from)} check-in</span>}
+        {from && <span className="ml-2 text-xs text-stone-500">from {formatDate(from)} {kind}</span>}
         {a.doneAt && a.doneBy && <span className="ml-2 text-xs no-underline">done by {a.doneBy}</span>}
       </span>
     </li>
   );
 }
 
-/** Open action items from every check-in, soonest due first. */
-export function OpenActionItems({ checkIns, today }: { checkIns: CheckIn[]; today: string }) {
+/** Open action items from every check-in (or supervisor note), soonest due first. */
+export function OpenActionItems({ checkIns, today, kind = "check-in" }: { checkIns: CheckIn[]; today: string; kind?: Kind }) {
   const open = openActions(checkIns);
   if (open.length === 0) return <p className="text-sm text-stone-600">No open action items.</p>;
   return (
     <ul className="space-y-2">
-      {open.map((a) => <ActionLine key={a.id} a={a} today={today} from={a.checkInDate} />)}
+      {open.map((a) => <ActionLine key={a.id} a={a} today={today} from={a.checkInDate} kind={kind} />)}
     </ul>
   );
 }
 
-/** Past check-ins, newest first. The author can delete their own. */
-export function CheckInHistory({ checkIns, today, viewerId, limit }: { checkIns: CheckIn[]; today: string; viewerId: string; limit?: number }) {
-  if (checkIns.length === 0) return <EmptyState>No check-ins recorded yet.</EmptyState>;
+/** Past check-ins (or supervisor notes), newest first. The author can delete their own. */
+export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check-in" }: {
+  checkIns: CheckIn[];
+  today: string;
+  viewerId: string;
+  limit?: number;
+  kind?: Kind;
+}) {
+  const plural = kind === "note" ? "notes" : "check-ins";
+  if (checkIns.length === 0) return <EmptyState>No {plural} recorded yet.</EmptyState>;
   const shown = limit ? checkIns.slice(0, limit) : checkIns;
   return (
     <ol className="divide-y divide-stone-200">
@@ -44,6 +53,7 @@ export function CheckInHistory({ checkIns, today, viewerId, limit }: { checkIns:
           <details open={i === 0}>
             <summary className="cursor-pointer text-sm">
               <span className="font-semibold text-stone-900">{formatDate(c.checkInDate)}</span>
+              {c.topic && <span className="font-semibold text-stone-900">: {c.topic}</span>}
               <span className="text-stone-500"> · by {c.authorName}</span>
               {c.actions.length > 0 && (
                 <span className="text-stone-500"> · {c.actions.filter((a) => a.doneAt).length} of {c.actions.length} action items done</span>
@@ -61,8 +71,8 @@ export function CheckInHistory({ checkIns, today, viewerId, limit }: { checkIns:
                 <summary className="cursor-pointer text-red-700">Delete</summary>
                 <form action={deleteCheckIn} className="mt-1 flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 p-2">
                   <input type="hidden" name="checkInId" value={c.id} />
-                  <span className="text-red-900">Delete this check-in and its action items for good? This can&apos;t be undone.</span>
-                  <button className="rounded bg-red-700 px-2 py-1 font-medium text-white hover:bg-red-800">Delete check-in</button>
+                  <span className="text-red-900">Delete this {kind} and its action items for good? This can&apos;t be undone.</span>
+                  <button className="rounded bg-red-700 px-2 py-1 font-medium text-white hover:bg-red-800">Delete {kind}</button>
                 </form>
               </details>
             )}
@@ -70,7 +80,7 @@ export function CheckInHistory({ checkIns, today, viewerId, limit }: { checkIns:
         </li>
       ))}
       {limit && checkIns.length > limit && (
-        <li className="py-2 text-xs text-stone-500">{checkIns.length - limit} earlier check-in{checkIns.length - limit === 1 ? "" : "s"} not shown.</li>
+        <li className="py-2 text-xs text-stone-500">{checkIns.length - limit} earlier {checkIns.length - limit === 1 ? kind : plural} not shown.</li>
       )}
     </ol>
   );

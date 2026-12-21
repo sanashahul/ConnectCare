@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { decryptString } from "./crypto";
@@ -6,10 +6,13 @@ import type { Actor } from "./access";
 import { MAX_ACTIONS } from "./check-in-limits";
 
 // Supervisor check-ins with a case manager: what was discussed and the next action items.
+// The same records, with no case manager (memberId null), are supervisor notes: meetings
+// or anything else not about one case manager. Only supervisors see those.
 
-/** Supervisors see everyone's check-ins; a case manager sees only their own. */
-export function canViewCheckIns(actor: Actor, memberId: string): boolean {
-  return actor.role === "supervisor" || (actor.role === "case_manager" && actor.id === memberId);
+/** Supervisors see everything; a case manager sees only check-ins with them, never supervisor notes. */
+export function canViewCheckIns(actor: Actor, memberId: string | null): boolean {
+  if (actor.role === "supervisor") return true;
+  return actor.role === "case_manager" && memberId !== null && actor.id === memberId;
 }
 
 /** Either side can tick an action item off (or back on). */
@@ -18,8 +21,9 @@ export const canCompleteAction = canViewCheckIns;
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 
 export const CheckInSchema = z.object({
-  checkInDate: z.string().regex(isoDate, "Pick the date of the check-in."),
-  notes: z.string().trim().min(1, "Write what you talked about.").max(10_000, "The notes are too long."),
+  checkInDate: z.string().regex(isoDate, "Pick a date."),
+  topic: z.string().trim().max(200, "The topic is too long (200 characters max).").transform((v) => v || null),
+  notes: z.string().trim().min(1, "Write your notes.").max(10_000, "The notes are too long."),
   actions: z
     .array(
       z.object({
@@ -39,6 +43,7 @@ export function readCheckInForm(form: FormData) {
   const dues = form.getAll("actionDue").map(String);
   return CheckInSchema.safeParse({
     checkInDate: form.get("checkInDate"),
+    topic: form.get("topic") ?? "",
     notes: form.get("notes") ?? "",
     actions: texts.map((text, i) => ({ text, dueDate: dues[i] })),
   });
@@ -48,6 +53,7 @@ export type CheckInAction = { id: string; text: string; dueDate: string | null; 
 export type CheckIn = {
   id: string;
   checkInDate: string;
+  topic: string | null;
   notes: string;
   authorId: string;
   authorName: string;
@@ -55,13 +61,16 @@ export type CheckIn = {
   actions: CheckInAction[];
 };
 
-/** A case manager's check-ins, newest first, with their action items. Callers check canViewCheckIns first. */
-export async function loadCheckIns(memberId: string): Promise<CheckIn[]> {
+/**
+ * A case manager's check-ins (or, with null, the supervisor notes), newest first, with
+ * their action items. Callers check canViewCheckIns first.
+ */
+export async function loadCheckIns(memberId: string | null): Promise<CheckIn[]> {
   const rows = await db
     .select({ c: schema.checkIns, authorName: schema.users.name })
     .from(schema.checkIns)
     .innerJoin(schema.users, eq(schema.checkIns.authorId, schema.users.id))
-    .where(eq(schema.checkIns.memberId, memberId))
+    .where(memberId === null ? isNull(schema.checkIns.memberId) : eq(schema.checkIns.memberId, memberId))
     .orderBy(desc(schema.checkIns.checkInDate), desc(schema.checkIns.createdAt));
   if (rows.length === 0) return [];
   const actionRows = await db
@@ -79,6 +88,7 @@ export async function loadCheckIns(memberId: string): Promise<CheckIn[]> {
   return rows.map(({ c, authorName }) => ({
     id: c.id,
     checkInDate: c.checkInDate,
+    topic: c.topicEnc ? decryptString(c.topicEnc) : null,
     notes: decryptString(c.notesEnc),
     authorId: c.authorId,
     authorName,

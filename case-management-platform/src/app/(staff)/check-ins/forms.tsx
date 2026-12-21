@@ -10,11 +10,15 @@ function todayLocal() {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
-/** Supervisor's form: date, what was discussed, and any number of next action items. */
+/**
+ * Supervisor's form: date, what was discussed, and any number of next action items.
+ * With firstName it's a check-in with that case manager; without, a supervisor note.
+ */
 export function CheckInForm({ action, firstName }: {
   action: (s: CheckInState, f: FormData) => Promise<CheckInState>;
-  firstName: string;
+  firstName?: string;
 }) {
+  const isNote = !firstName;
   const [state, formAction, pending] = useActionState(action, undefined);
   const [rows, setRows] = useState([0]);
   const nextId = useRef(1);
@@ -31,23 +35,31 @@ export function CheckInForm({ action, firstName }: {
   return (
     <form ref={formRef} action={formAction} className="space-y-3">
       <div className="max-w-xs">
-        <label htmlFor="checkInDate" className={labelClass}>Date of check-in</label>
+        <label htmlFor="checkInDate" className={labelClass}>{isNote ? "Date" : "Date of check-in"}</label>
         <input id="checkInDate" name="checkInDate" type="date" required defaultValue={todayLocal()} className={inputClass} />
       </div>
+      {isNote && (
+        <div>
+          <label htmlFor="topic" className={labelClass}>Topic (optional)</label>
+          <input id="topic" name="topic" maxLength={200} placeholder="For example: team meeting" className={inputClass} />
+        </div>
+      )}
       <div>
-        <label htmlFor="notes" className={labelClass}>What you talked about</label>
+        <label htmlFor="notes" className={labelClass}>{isNote ? "Notes" : "What you talked about"}</label>
         <textarea id="notes" name="notes" rows={4} required maxLength={10_000} className={inputClass} />
       </div>
       <fieldset>
         <legend className={labelClass}>Next action items</legend>
-        <p className="mb-2 text-xs text-stone-600">{firstName} sees these on their Home and can check them off. Leave a row blank to skip it.</p>
+        <p className="mb-2 text-xs text-stone-600">
+          {isNote ? "Any supervisor can check these off." : `${firstName} sees these on their Home and can check them off.`} Leave a row blank to skip it.
+        </p>
         <div className="space-y-2">
           {rows.map((id, i) => (
             <div key={id} className="flex flex-wrap items-center gap-2">
               <input
                 name="actionText"
                 aria-label={`Action item ${i + 1}`}
-                placeholder="For example: call the shelter about Alex's bed"
+                placeholder={isNote ? "For example: update the resource list" : "For example: call the shelter about Alex's bed"}
                 maxLength={500}
                 className={`${inputClass} min-w-0 flex-1`}
               />
@@ -70,8 +82,8 @@ export function CheckInForm({ action, firstName }: {
         )}
       </fieldset>
       {state?.error && <ErrorText>{state.error}</ErrorText>}
-      {state?.ok && <p className="text-sm text-emerald-700" role="status">Check-in saved.</p>}
-      <button className={buttonClass} disabled={pending}>{pending ? "Saving…" : "Save check-in"}</button>
+      {state?.ok && <p className="text-sm text-emerald-700" role="status">{isNote ? "Note saved." : "Check-in saved."}</p>}
+      <button className={buttonClass} disabled={pending}>{pending ? "Saving…" : isNote ? "Save note" : "Save check-in"}</button>
     </form>
   );
 }

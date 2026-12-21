@@ -20,7 +20,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
     ...(supervisor ? [{ href: "/schedule", label: "Shift schedule" }] : []),
     { href: "/resources", label: "Resources" },
     { href: "/messages", label: "Messages", badge: unread },
-    ...(supervisor ? [{ href: "/reports", label: "Reports" }, { href: "/team", label: "Team" }, { href: "/audit", label: "Audit log" }, { href: "/setup", label: "Setup check" }] : []),
+    ...(supervisor ? [{ href: "/reports", label: "Reports" }, { href: "/team", label: "Team" }, { href: "/notes", label: "Notes" }, { href: "/audit", label: "Audit log" }, { href: "/setup", label: "Setup check" }] : []),
   ];
   return (
     <div className="min-h-screen">
