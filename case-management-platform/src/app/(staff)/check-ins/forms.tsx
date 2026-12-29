@@ -270,15 +270,20 @@ export function EditNote({ action, initial, members, firstName, children }: {
       </div>
     );
   }
+  // Edit sits at the top of the note; Delete stays at the bottom, well away from it.
   return (
     <>
-      {children}
-      <div className="mt-2 flex items-center gap-3 text-xs">
-        <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => { setSaved(false); setEditing(true); }}>
+      <div className="mt-2 flex items-center gap-3">
+        <button
+          type="button"
+          className={smallButtonClass}
+          onClick={() => { setSaved(false); setEditing(true); }}
+        >
           Edit
         </button>
-        {saved && <span className="text-emerald-700" role="status">Changes saved.</span>}
+        {saved && <span className="text-xs text-emerald-700" role="status">Changes saved.</span>}
       </div>
+      {children}
     </>
   );
 }
