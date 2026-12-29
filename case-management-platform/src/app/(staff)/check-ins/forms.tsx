@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
+import { useActionState, useEffect, useId, useLayoutEffect, useRef, useState, useTransition, type TextareaHTMLAttributes } from "react";
 import { buttonClass, ErrorText, inputClass, labelClass, smallButtonClass } from "@/components/ui";
 import { MAX_ACTIONS } from "@/lib/check-in-limits";
 import { setCheckInActionDone, type CheckInState } from "./actions";
@@ -8,6 +8,35 @@ import { setCheckInActionDone, type CheckInState } from "./actions";
 function todayLocal() {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+/**
+ * A text box that grows to fit what's typed, so long text wraps and stays readable
+ * instead of being cut off or scrolling. singleLine: Enter doesn't add a line break.
+ */
+function AutoTextarea({ singleLine, className = "", onInput, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & { singleLine?: boolean }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const fit = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`; // + top and bottom border
+  };
+  useLayoutEffect(() => {
+    fit();
+    // Wrapping changes when the window is resized.
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+  return (
+    <textarea
+      ref={ref}
+      {...props}
+      onInput={(e) => { fit(); onInput?.(e); }}
+      onKeyDown={singleLine ? (e) => { if (e.key === "Enter") e.preventDefault(); } : undefined}
+      className={`${className} resize-none overflow-hidden`}
+    />
+  );
 }
 
 /** An existing note being edited: its saved values. */
@@ -50,13 +79,11 @@ export function CheckInForm({ action, firstName, members, defaultMemberId = "", 
   const [rows, setRows] = useState<Row[]>(freshRows);
   const formRef = useRef<HTMLFormElement>(null);
 
-  // After a save: a new note starts fresh; an edit closes.
+  // After a save: tell the parent (it closes the form); a new note also starts fresh.
   useEffect(() => {
     if (!state?.ok) return;
-    if (editing) {
-      onSaved?.();
-      return;
-    }
+    onSaved?.();
+    if (editing) return;
     formRef.current?.reset();
     setRows([{ key: nextId.current++ }]);
     setMemberId(defaultMemberId);
@@ -86,7 +113,9 @@ export function CheckInForm({ action, firstName, members, defaultMemberId = "", 
       )}
       <div>
         <label htmlFor={`${uid}-topic`} className={labelClass}>Topic (optional)</label>
-        <input
+        <AutoTextarea
+          singleLine
+          rows={1}
           id={`${uid}-topic`}
           name="topic"
           maxLength={200}
@@ -97,7 +126,7 @@ export function CheckInForm({ action, firstName, members, defaultMemberId = "", 
       </div>
       <div>
         <label htmlFor={`${uid}-notes`} className={labelClass}>{isNote ? "Notes" : "What you talked about"}</label>
-        <textarea id={`${uid}-notes`} name="notes" rows={editing ? 6 : 4} required maxLength={10_000} defaultValue={initial?.notes ?? ""} className={inputClass} />
+        <AutoTextarea id={`${uid}-notes`} name="notes" rows={5} required maxLength={10_000} defaultValue={initial?.notes ?? ""} className={`${inputClass} leading-relaxed`} />
       </div>
       <fieldset>
         <legend className={labelClass}>Next action items</legend>
@@ -107,24 +136,26 @@ export function CheckInForm({ action, firstName, members, defaultMemberId = "", 
         </p>
         <div className="space-y-2">
           {rows.map((r, i) => (
-            <div key={r.key} className="flex flex-wrap items-center gap-2">
+            <div key={r.key} className="flex flex-wrap items-start gap-2">
               {/* Each row sends all three fields, so they stay lined up. Empty id = a new item. */}
               <input type="hidden" name="actionId" value={r.id ?? ""} />
-              <input
+              <AutoTextarea
+                singleLine
+                rows={1}
                 name="actionText"
                 aria-label={`Action item ${i + 1}`}
                 defaultValue={r.text ?? ""}
                 placeholder={isNote ? "For example: update the resource list" : "For example: call the shelter about Alex's bed"}
                 maxLength={500}
-                className={`${inputClass} min-w-0 flex-1 ${r.done ? "text-stone-500 line-through" : ""}`}
+                className={`${inputClass} min-w-[12rem] flex-1 basis-64 ${r.done ? "text-stone-500 line-through" : ""}`}
               />
-              <label className="flex items-center gap-1 text-xs text-stone-600">
+              <label className="flex items-center gap-1 pt-2 text-xs text-stone-600">
                 Due
                 <input name="actionDue" type="date" defaultValue={r.dueDate ?? ""} aria-label={`Due date for action item ${i + 1}`} className={`${inputClass} w-40`} />
               </label>
-              {r.done && <span className="text-xs text-emerald-700">Done</span>}
+              {r.done && <span className="pt-3 text-xs text-emerald-700">Done</span>}
               {rows.length > 1 && (
-                <button type="button" className={smallButtonClass} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} aria-label={`Remove action item ${i + 1}`}>
+                <button type="button" className={`${smallButtonClass} mt-1.5`} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} aria-label={`Remove action item ${i + 1}`}>
                   Remove
                 </button>
               )}
@@ -161,7 +192,8 @@ export function EditNote({ action, initial, members, firstName, children }: {
   const [saved, setSaved] = useState(false);
   if (editing) {
     return (
-      <div className="mt-2 rounded-md border border-stone-200 bg-stone-50 p-3">
+      <div className="mt-3 rounded-lg border border-brand-200 bg-brand-50/40 p-4">
+        <p className="mb-3 text-sm font-semibold text-stone-900">Editing</p>
         <CheckInForm
           action={action}
           initial={initial}
@@ -183,6 +215,30 @@ export function EditNote({ action, initial, members, firstName, children }: {
         {saved && <span className="text-emerald-700" role="status">Changes saved.</span>}
       </div>
     </>
+  );
+}
+
+/**
+ * "Write a note" / "Record a check-in": a button that opens the form, so the page leads
+ * with the notes themselves. Closes again after saving.
+ */
+export function NewNote(props: Omit<Parameters<typeof CheckInForm>[0], "initial" | "onSaved" | "onCancel"> & { label: string; savedText: string }) {
+  const { label, savedText, ...formProps } = props;
+  const [open, setOpen] = useState(false);
+  const [saved, setSaved] = useState(false);
+  if (!open) {
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className={buttonClass} onClick={() => { setSaved(false); setOpen(true); }}>+ {label}</button>
+        {saved && <span className="text-sm text-emerald-700" role="status">{savedText}</span>}
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-lg border border-stone-200 p-4">
+      <p className="mb-3 text-sm font-semibold text-stone-900">{label}</p>
+      <CheckInForm {...formProps} onSaved={() => { setOpen(false); setSaved(true); }} onCancel={() => setOpen(false)} />
+    </div>
   );
 }
 

@@ -7,7 +7,7 @@ import { loadCheckIns, type CheckIn } from "@/lib/check-ins";
 import { todayIso } from "@/lib/followups";
 import { addSupervisorNote } from "../check-ins/actions";
 import { CheckInHistory, OpenActionItems } from "../check-ins/check-ins";
-import { CheckInForm } from "../check-ins/forms";
+import { NewNote } from "../check-ins/forms";
 
 export const dynamic = "force-dynamic";
 
@@ -60,17 +60,27 @@ export default async function SupervisorNotesPage({ searchParams }: { searchPara
           </Link>
         ))}
       </nav>
+      {/* The notes get the wide column, so reading and editing happen there. */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card title="Write a note" className="lg:col-span-2">
-          {/* key: switching the filter starts a fresh form with that coordinator picked. */}
-          <CheckInForm key={who} action={addSupervisorNote} members={members} defaultMemberId={UUID.test(who) ? who : ""} />
-        </Card>
+        <div className="space-y-6 lg:col-span-2">
+          <Card title={whoName ? `Notes with ${whoName}` : who === "none" ? "Supervisor-only notes" : "Notes"}>
+            <div className="mb-5">
+              {/* key: switching the filter starts a fresh form with that coordinator picked. */}
+              <NewNote
+                key={who}
+                label="Write a note"
+                savedText="Note saved."
+                action={addSupervisorNote}
+                members={members}
+                defaultMemberId={UUID.test(who) ? who : ""}
+              />
+            </div>
+            <CheckInHistory checkIns={shown} today={today} viewerId={supervisor.id} kind="note" showWith={!UUID.test(who)} members={members} />
+          </Card>
+        </div>
         <div className="space-y-6">
           <Card title="Open action items">
             <OpenActionItems checkIns={shown} today={today} kind="note" showWith={!UUID.test(who)} />
-          </Card>
-          <Card title={whoName ? `Notes with ${whoName}` : who === "none" ? "Supervisor-only notes" : "Notes"}>
-            <CheckInHistory checkIns={shown} today={today} viewerId={supervisor.id} kind="note" showWith={!UUID.test(who)} members={members} />
           </Card>
         </div>
       </div>

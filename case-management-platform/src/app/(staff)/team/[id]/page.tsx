@@ -10,7 +10,7 @@ import { HomeMain, loadHome, OwnTodos } from "../../dashboard/home";
 import { loadCheckIns } from "@/lib/check-ins";
 import { addCheckIn } from "../../check-ins/actions";
 import { CheckInHistory, OpenActionItems } from "../../check-ins/check-ins";
-import { CheckInForm } from "../../check-ins/forms";
+import { NewNote } from "../../check-ins/forms";
 
 /** A supervisor's read-only view of a case manager's Home, exactly as they see it. */
 export default async function TeamMemberHome({ params }: { params: Promise<{ id: string }> }) {
@@ -33,17 +33,19 @@ export default async function TeamMemberHome({ params }: { params: Promise<{ id:
       />
       {member.role === "case_manager" && (
         <div className="grid gap-6 lg:grid-cols-3">
-          <Card title="Record a check-in" className="lg:col-span-2">
-            <CheckInForm action={addCheckIn.bind(null, id)} firstName={first} />
+          <Card
+            title={`Check-ins with ${first}`}
+            className="lg:col-span-2"
+            actions={<Link href={`/notes?who=${id}`} className="text-sm text-brand-700 hover:underline">All notes →</Link>}
+          >
+            <div className="mb-5">
+              <NewNote label="Record a check-in" savedText="Check-in saved." action={addCheckIn.bind(null, id)} firstName={first} />
+            </div>
+            <CheckInHistory checkIns={checkIns} today={today} viewerId={supervisor.id} firstName={first} />
           </Card>
-          <div className="space-y-6">
-            <Card title="Open action items">
-              <OpenActionItems checkIns={checkIns} today={today} />
-            </Card>
-            <Card title={`Check-ins with ${first}`} actions={<Link href={`/notes?who=${id}`} className="text-sm text-brand-700 hover:underline">All notes →</Link>}>
-              <CheckInHistory checkIns={checkIns} today={today} viewerId={supervisor.id} firstName={first} />
-            </Card>
-          </div>
+          <Card title="Open action items" className="self-start">
+            <OpenActionItems checkIns={checkIns} today={today} />
+          </Card>
         </div>
       )}
       <div className="grid gap-6 lg:grid-cols-3">
