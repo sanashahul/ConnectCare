@@ -21,7 +21,7 @@ export default async function SupervisorNotesPage({ searchParams }: { searchPara
   const supervisor = await requireSupervisor();
   const today = todayIso();
   const [all, members] = await Promise.all([
-    loadCheckIns("all"),
+    loadCheckIns("all", { withHistory: true }),
     db
       .select({ id: schema.users.id, name: schema.users.name })
       .from(schema.users)
@@ -70,7 +70,7 @@ export default async function SupervisorNotesPage({ searchParams }: { searchPara
             <OpenActionItems checkIns={shown} today={today} kind="note" showWith={!UUID.test(who)} />
           </Card>
           <Card title={whoName ? `Notes with ${whoName}` : who === "none" ? "Supervisor-only notes" : "Notes"}>
-            <CheckInHistory checkIns={shown} today={today} viewerId={supervisor.id} kind="note" showWith={!UUID.test(who)} />
+            <CheckInHistory checkIns={shown} today={today} viewerId={supervisor.id} kind="note" showWith={!UUID.test(who)} members={members} />
           </Card>
         </div>
       </div>

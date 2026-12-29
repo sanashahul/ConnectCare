@@ -2,7 +2,8 @@ import { asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { decryptString } from "./crypto";
+import { decryptJson, decryptString } from "./crypto";
+import type { NoteSnapshot, NoteVersion } from "./note-history";
 import type { Actor } from "./access";
 import { MAX_ACTIONS } from "./check-in-limits";
 
@@ -20,6 +21,7 @@ export function canViewCheckIns(actor: Actor, memberId: string | null): boolean 
 export const canCompleteAction = canViewCheckIns;
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const CheckInSchema = z.object({
   checkInDate: z.string().regex(isoDate, "Pick a date."),
@@ -28,6 +30,8 @@ export const CheckInSchema = z.object({
   actions: z
     .array(
       z.object({
+        // A saved item's id when editing; null for a new item.
+        id: z.string().optional().transform((v) => (v && UUID.test(v) ? v : null)),
         text: z.string().trim().max(500, "An action item is too long (500 characters max)."),
         dueDate: z.string().optional().transform((v) => (v && isoDate.test(v) ? v : null)),
       }),
@@ -38,15 +42,16 @@ export const CheckInSchema = z.object({
 });
 export type CheckInInput = z.infer<typeof CheckInSchema>;
 
-/** Reads the form: notes plus repeated actionText / actionDue fields, one pair per row. */
+/** Reads the form: notes plus repeated actionId / actionText / actionDue fields, one set per row. */
 export function readCheckInForm(form: FormData) {
+  const ids = form.getAll("actionId").map(String);
   const texts = form.getAll("actionText").map(String);
   const dues = form.getAll("actionDue").map(String);
   return CheckInSchema.safeParse({
     checkInDate: form.get("checkInDate"),
     topic: form.get("topic") ?? "",
     notes: form.get("notes") ?? "",
-    actions: texts.map((text, i) => ({ text, dueDate: dues[i] })),
+    actions: texts.map((text, i) => ({ id: ids[i], text, dueDate: dues[i] })),
   });
 }
 
@@ -62,7 +67,10 @@ export type CheckIn = {
   authorId: string;
   authorName: string;
   createdAt: Date;
+  editedAt: Date | null;
   actions: CheckInAction[];
+  /** Earlier versions, oldest first. Only loaded for supervisors (withHistory). */
+  versions: NoteVersion[];
 };
 
 /**
@@ -71,7 +79,7 @@ export type CheckIn = {
  * "all" gives both (the supervisor Notes tab). Callers check canViewCheckIns first
  * ("all" and null are for supervisors only).
  */
-export async function loadCheckIns(memberId: string | null | "all"): Promise<CheckIn[]> {
+export async function loadCheckIns(memberId: string | null | "all", { withHistory = false } = {}): Promise<CheckIn[]> {
   const member = alias(schema.users, "member");
   const base = db
     .select({ c: schema.checkIns, authorName: schema.users.name, memberName: member.name })
@@ -96,6 +104,23 @@ export async function loadCheckIns(memberId: string | null | "all"): Promise<Che
     list.push({ id: a.id, text: decryptString(a.textEnc), dueDate: a.dueDate, doneAt: a.doneAt, doneBy });
     byCheckIn.set(a.checkInId, list);
   }
+  // Edit history is for supervisors only: an earlier version may hold text that was
+  // taken out before the note was shared with a coordinator.
+  const byVersion = new Map<string, NoteVersion[]>();
+  if (withHistory) {
+    const editor = alias(schema.users, "editor");
+    const versionRows = await db
+      .select({ v: schema.checkInVersions, editedBy: editor.name })
+      .from(schema.checkInVersions)
+      .innerJoin(editor, eq(schema.checkInVersions.editedById, editor.id))
+      .where(inArray(schema.checkInVersions.checkInId, rows.map((r) => r.c.id)))
+      .orderBy(asc(schema.checkInVersions.editedAt));
+    for (const { v, editedBy } of versionRows) {
+      const list = byVersion.get(v.checkInId) ?? [];
+      list.push({ editedAt: v.editedAt, editedBy, before: decryptJson<NoteSnapshot>(v.snapshotEnc) });
+      byVersion.set(v.checkInId, list);
+    }
+  }
   return rows.map(({ c, authorName, memberName }) => ({
     id: c.id,
     checkInDate: c.checkInDate,
@@ -106,7 +131,9 @@ export async function loadCheckIns(memberId: string | null | "all"): Promise<Che
     memberId: c.memberId,
     memberName,
     createdAt: c.createdAt,
+    editedAt: c.editedAt,
     actions: byCheckIn.get(c.id) ?? [],
+    versions: byVersion.get(c.id) ?? [],
   }));
 }
 
@@ -115,4 +142,16 @@ export function openActions(checkIns: CheckIn[]): (CheckInAction & { checkInDate
   return checkIns
     .flatMap((c) => c.actions.filter((a) => !a.doneAt).map((a) => ({ ...a, checkInDate: c.checkInDate, memberName: c.memberName })))
     .sort((x, y) => (x.dueDate ?? "9999") .localeCompare(y.dueDate ?? "9999") || x.checkInDate.localeCompare(y.checkInDate));
+}
+
+/** A loaded check-in as a history snapshot (what's shown now). */
+export function snapshotOf(c: CheckIn): NoteSnapshot {
+  return {
+    checkInDate: c.checkInDate,
+    topic: c.topic,
+    notes: c.notes,
+    memberId: c.memberId,
+    memberName: c.memberName,
+    actions: c.actions.map((a) => ({ text: a.text, dueDate: a.dueDate })),
+  };
 }

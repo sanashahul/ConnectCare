@@ -39,8 +39,8 @@ test("blank action rows are skipped and due dates stay with their row", () => {
   );
   assert.ok(parsed.success);
   assert.deepEqual(parsed.data.actions, [
-    { text: "Call the shelter", dueDate: "2026-12-28" },
-    { text: "Update care plans", dueDate: null },
+    { id: null, text: "Call the shelter", dueDate: "2026-12-28" },
+    { id: null, text: "Update care plans", dueDate: null },
   ]);
 });
 
@@ -50,7 +50,7 @@ test("a check-in needs a date and notes", () => {
 });
 
 test("open action items: not done, soonest due first, undated last", () => {
-  const base = { topic: null, memberId: CM, memberName: "C", notes: "", authorId: CM, authorName: "S", createdAt: new Date() };
+  const base = { topic: null, memberId: CM, memberName: "C", editedAt: null, versions: [], notes: "", authorId: CM, authorName: "S", createdAt: new Date() };
   const checkIns: CheckIn[] = [
     {
       ...base,
@@ -85,4 +85,32 @@ test("the topic is optional and trimmed", () => {
   const given = readCheckInForm(form([["checkInDate", "2026-12-21"], ["notes", "x"], ["topic", " Team meeting "]]));
   assert.ok(given.success);
   assert.equal(given.data.topic, "Team meeting");
+});
+
+test("editing: saved item ids stay with their row; junk ids count as new items", () => {
+  const SAVED = "33333333-3333-4333-8333-333333333333";
+  const parsed = readCheckInForm(
+    form([
+      ["checkInDate", "2026-12-21"],
+      ["notes", "Edited notes"],
+      ["actionId", SAVED],
+      ["actionText", "Call the shelter (updated)"],
+      ["actionDue", "2026-12-30"],
+      ["actionId", ""],
+      ["actionText", "A new item"],
+      ["actionDue", ""],
+      ["actionId", "not-a-uuid"],
+      ["actionText", "Another new item"],
+      ["actionDue", ""],
+      ["actionId", SAVED.replace("3", "4")],
+      ["actionText", "  "],
+      ["actionDue", ""],
+    ]),
+  );
+  assert.ok(parsed.success);
+  assert.deepEqual(parsed.data.actions, [
+    { id: SAVED, text: "Call the shelter (updated)", dueDate: "2026-12-30" },
+    { id: null, text: "A new item", dueDate: null },
+    { id: null, text: "Another new item", dueDate: null },
+  ]);
 });
