@@ -146,9 +146,9 @@ export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check
             )}
             <NoteHistory c={c} />
             {c.authorId === viewerId && (
-              <details className="mt-2 text-xs">
-                <summary className="cursor-pointer text-red-700">Delete</summary>
-                <form action={deleteCheckIn} className="mt-1 flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 p-2">
+              <details className="mt-4 border-t border-stone-200 pt-3 text-xs">
+                <summary className="ml-auto w-fit cursor-pointer list-none text-red-700 hover:underline [&::-webkit-details-marker]:hidden">Delete this {kind}…</summary>
+                <form action={deleteCheckIn} className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 p-2">
                   <input type="hidden" name="checkInId" value={c.id} />
                   <span className="text-red-900">Delete this {kind} and its action items for good? This can&apos;t be undone.</span>
                   <button className="rounded bg-red-700 px-2 py-1 font-medium text-white hover:bg-red-800">Delete {kind}</button>
