@@ -352,3 +352,19 @@ export const checkInActions = pgTable(
   },
   (t) => [index("check_in_actions_member_idx").on(t.memberId), index("check_in_actions_check_in_idx").on(t.checkInId)],
 );
+
+// Earlier versions of a check-in or supervisor note. Each edit saves the note as it was
+// just before, so the first row is the original. Encrypted: it holds the old note text.
+export const checkInVersions = pgTable(
+  "check_in_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    checkInId: uuid("check_in_id").notNull().references(() => checkIns.id, { onDelete: "cascade" }),
+    // Who made the edit that replaced this version, and when.
+    editedById: uuid("edited_by_id").notNull().references(() => users.id),
+    editedAt: timestamp("edited_at", { withTimezone: true }).notNull().defaultNow(),
+    // JSON NoteSnapshot (src/lib/note-history.ts), encrypted.
+    snapshotEnc: text("snapshot_enc").notNull(),
+  },
+  (t) => [index("check_in_versions_check_in_idx").on(t.checkInId)],
+);

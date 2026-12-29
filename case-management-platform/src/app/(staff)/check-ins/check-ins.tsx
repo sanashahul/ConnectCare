@@ -1,7 +1,9 @@
 import { EmptyState, formatDate } from "@/components/ui";
 import { openActions, type CheckIn, type CheckInAction } from "@/lib/check-ins";
-import { deleteCheckIn } from "./actions";
-import { ActionCheckbox } from "./forms";
+import { deleteCheckIn, updateCheckIn } from "./actions";
+import { ActionCheckbox, EditNote } from "./forms";
+import { NoteHistory } from "./history";
+import { formatDateTime } from "@/lib/note-history";
 
 type Kind = "check-in" | "note";
 
@@ -46,8 +48,23 @@ export function OpenActionItems({ checkIns, today, kind = "check-in", showWith =
   );
 }
 
+/** A saved note's text and its action items. */
+function NoteBody({ c, today }: { c: CheckIn; today: string }) {
+  return (
+    <>
+      <p className="mt-2 whitespace-pre-wrap text-sm text-stone-800">{c.notes}</p>
+      {c.actions.length > 0 && (
+        <>
+          <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-stone-500">Next action items</h4>
+          <ul className="mt-1 space-y-2">{c.actions.map((a) => <ActionLine key={a.id} a={a} today={today} />)}</ul>
+        </>
+      )}
+    </>
+  );
+}
+
 /** Past check-ins (or supervisor notes), newest first. The author can delete their own. */
-export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check-in", showWith = false }: {
+export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check-in", showWith = false, members, firstName }: {
   checkIns: CheckIn[];
   today: string;
   viewerId: string;
@@ -55,6 +72,10 @@ export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check
   kind?: Kind;
   /** On the Notes tab: say which coordinator each note is with, or that it's supervisors only. */
   showWith?: boolean;
+  /** Notes tab: coordinators the author can move a note to when editing. */
+  members?: { id: string; name: string }[];
+  /** Team page: the coordinator's first name, for the edit form's wording. */
+  firstName?: string;
 }) {
   const plural = kind === "note" ? "notes" : "check-ins";
   if (checkIns.length === 0) return <EmptyState>No {plural} recorded yet.</EmptyState>;
@@ -73,17 +94,30 @@ export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check
                 </span>
               )}
               <span className="text-stone-500"> · by {c.authorName}</span>
+              {c.editedAt && <span className="text-stone-500"> · edited {formatDateTime(c.editedAt)}</span>}
               {c.actions.length > 0 && (
                 <span className="text-stone-500"> · {c.actions.filter((a) => a.doneAt).length} of {c.actions.length} action items done</span>
               )}
             </summary>
-            <p className="mt-2 whitespace-pre-wrap text-sm text-stone-800">{c.notes}</p>
-            {c.actions.length > 0 && (
-              <>
-                <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-stone-500">Next action items</h4>
-                <ul className="mt-1 space-y-2">{c.actions.map((a) => <ActionLine key={a.id} a={a} today={today} />)}</ul>
-              </>
+            {c.authorId === viewerId ? (
+              <EditNote
+                action={updateCheckIn.bind(null, c.id)}
+                members={members}
+                firstName={firstName}
+                initial={{
+                  checkInDate: c.checkInDate,
+                  topic: c.topic,
+                  notes: c.notes,
+                  memberId: c.memberId,
+                  actions: c.actions.map((a) => ({ id: a.id, text: a.text, dueDate: a.dueDate, done: !!a.doneAt })),
+                }}
+              >
+                <NoteBody c={c} today={today} />
+              </EditNote>
+            ) : (
+              <NoteBody c={c} today={today} />
             )}
+            <NoteHistory c={c} />
             {c.authorId === viewerId && (
               <details className="mt-2 text-xs">
                 <summary className="cursor-pointer text-red-700">Delete</summary>

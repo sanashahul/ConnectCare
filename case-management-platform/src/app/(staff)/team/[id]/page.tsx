@@ -20,7 +20,7 @@ export default async function TeamMemberHome({ params }: { params: Promise<{ id:
   const member = await db.query.users.findFirst({ where: eq(schema.users.id, id) });
   if (!member) notFound();
   const today = todayIso();
-  const [home, checkIns] = await Promise.all([loadHome(member, today), member.role === "case_manager" ? loadCheckIns(id) : []]);
+  const [home, checkIns] = await Promise.all([loadHome(member, today), member.role === "case_manager" ? loadCheckIns(id, { withHistory: true }) : []]);
   await audit({ userId: supervisor.id, action: "team.viewed_home", detail: { targetUserId: id } });
   const first = member.name.split(" ")[0];
 
@@ -41,7 +41,7 @@ export default async function TeamMemberHome({ params }: { params: Promise<{ id:
               <OpenActionItems checkIns={checkIns} today={today} />
             </Card>
             <Card title={`Check-ins with ${first}`} actions={<Link href={`/notes?who=${id}`} className="text-sm text-brand-700 hover:underline">All notes →</Link>}>
-              <CheckInHistory checkIns={checkIns} today={today} viewerId={supervisor.id} />
+              <CheckInHistory checkIns={checkIns} today={today} viewerId={supervisor.id} firstName={first} />
             </Card>
           </div>
         </div>
