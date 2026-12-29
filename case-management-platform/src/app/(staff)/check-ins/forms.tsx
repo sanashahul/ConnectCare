@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useId, useLayoutEffect, useRef, useState, useTransition, type TextareaHTMLAttributes } from "react";
 import { buttonClass, ErrorText, inputClass, labelClass, smallButtonClass } from "@/components/ui";
-import { MAX_ACTIONS } from "@/lib/check-in-limits";
+import { MAX_ACTIONS, MAX_SUB_ITEMS } from "@/lib/check-in-limits";
 import { setCheckInActionDone, type CheckInState } from "./actions";
 
 function todayLocal() {
@@ -39,16 +39,40 @@ function AutoTextarea({ singleLine, className = "", onInput, ...props }: Textare
   );
 }
 
+/** The sub-item rows right after an action item's row. */
+function subRowsOf(rows: Row[], key: number): Row[] {
+  const i = rows.findIndex((x) => x.key === key);
+  const out: Row[] = [];
+  for (let j = i + 1; j < rows.length && rows[j].level === 1; j++) out.push(rows[j]);
+  return out;
+}
+
+/** Adds an empty sub-item at the end of an action item's sub-items. */
+function addSubRow(rows: Row[], parentKey: number, key: number): Row[] {
+  const at = rows.findIndex((x) => x.key === parentKey) + 1 + subRowsOf(rows, parentKey).length;
+  return [...rows.slice(0, at), { key, level: 1 }, ...rows.slice(at)];
+}
+
+/** Removes a row; removing an action item removes its sub-items too. */
+function removeRow(rows: Row[], key: number): Row[] {
+  const row = rows.find((x) => x.key === key);
+  const drop = new Set([key, ...(row?.level === 0 ? subRowsOf(rows, key).map((x) => x.key) : [])]);
+  const left = rows.filter((x) => !drop.has(x.key));
+  // Keep one empty row (negative keys never clash with the counter's).
+  return left.length ? left : [{ key: -key, level: 0 }];
+}
+
 /** An existing note being edited: its saved values. */
 export type NoteInitial = {
   checkInDate: string;
   topic: string | null;
   notes: string;
   memberId: string | null;
-  actions: { id: string; text: string; dueDate: string | null; done: boolean }[];
+  actions: { id: string; text: string; dueDate: string | null; done: boolean; subItems: { id: string; text: string; dueDate: string | null; done: boolean }[] }[];
 };
 
-type Row = { key: number; id?: string; text?: string; dueDate?: string | null; done?: boolean };
+/** One row of the form: an action item (level 0) or a sub-item of the item above it (level 1). */
+type Row = { key: number; level: 0 | 1; id?: string; text?: string; dueDate?: string | null; done?: boolean };
 
 /**
  * Supervisor's form: date, topic, what was discussed, and any number of next action items.
@@ -75,7 +99,12 @@ export function CheckInForm({ action, firstName, members, defaultMemberId = "", 
   const [state, formAction, pending] = useActionState(action, undefined);
   const nextId = useRef(1);
   const freshRows = (): Row[] =>
-    initial?.actions.length ? initial.actions.map((a) => ({ key: nextId.current++, ...a })) : [{ key: nextId.current++ }];
+    initial?.actions.length
+      ? initial.actions.flatMap(({ subItems, ...a }) => [
+          { key: nextId.current++, level: 0 as const, ...a },
+          ...subItems.map((x) => ({ key: nextId.current++, level: 1 as const, ...x })),
+        ])
+      : [{ key: nextId.current++, level: 0 }];
   const [rows, setRows] = useState<Row[]>(freshRows);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -85,7 +114,7 @@ export function CheckInForm({ action, firstName, members, defaultMemberId = "", 
     onSaved?.();
     if (editing) return;
     formRef.current?.reset();
-    setRows([{ key: nextId.current++ }]);
+    setRows([{ key: nextId.current++, level: 0 }]);
     setMemberId(defaultMemberId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state?.savedAt, state?.ok]);
@@ -135,35 +164,71 @@ export function CheckInForm({ action, firstName, members, defaultMemberId = "", 
           {editing ? " (clearing a saved item's text removes it)" : ""}.
         </p>
         <div className="space-y-2">
-          {rows.map((r, i) => (
-            <div key={r.key} className="flex flex-wrap items-start gap-2">
-              {/* Each row sends all three fields, so they stay lined up. Empty id = a new item. */}
-              <input type="hidden" name="actionId" value={r.id ?? ""} />
-              <AutoTextarea
-                singleLine
-                rows={1}
-                name="actionText"
-                aria-label={`Action item ${i + 1}`}
-                defaultValue={r.text ?? ""}
-                placeholder={isNote ? "For example: update the resource list" : "For example: call the shelter about Alex's bed"}
-                maxLength={500}
-                className={`${inputClass} min-w-[12rem] flex-1 basis-64 ${r.done ? "text-stone-500 line-through" : ""}`}
-              />
-              <label className="flex items-center gap-1 pt-2 text-xs text-stone-600">
-                Due
-                <input name="actionDue" type="date" defaultValue={r.dueDate ?? ""} aria-label={`Due date for action item ${i + 1}`} className={`${inputClass} w-40`} />
-              </label>
-              {r.done && <span className="pt-3 text-xs text-emerald-700">Done</span>}
-              {rows.length > 1 && (
-                <button type="button" className={`${smallButtonClass} mt-1.5`} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} aria-label={`Remove action item ${i + 1}`}>
-                  Remove
-                </button>
-              )}
-            </div>
-          ))}
+          {rows.map((r, i) => {
+            // Numbers for labels: "Action item 2", "Sub-item 2.1".
+            const top = rows.slice(0, i + 1).filter((x) => x.level === 0).length;
+            let parentAt = i;
+            while (parentAt > 0 && rows[parentAt].level === 1) parentAt--;
+            const subNo = i - parentAt;
+            const label = r.level === 0 ? `Action item ${top}` : `Sub-item ${top}.${subNo}`;
+            const subCount = r.level === 0 ? subRowsOf(rows, r.key).length : 0;
+            // "+ Sub-item" goes after an action item's last sub-item (or the item itself if none).
+            const lastOfGroup = i === rows.length - 1 || rows[i + 1].level === 0;
+            const parentKey = rows[parentAt].key;
+            const groupSubs = subRowsOf(rows, parentKey).length;
+            return (
+              <div key={r.key} className={r.level === 1 ? "ml-6 border-l-2 border-stone-200 pl-3" : ""}>
+                <div className="flex flex-wrap items-start gap-2">
+                  {/* Each row sends all four fields, so they stay lined up. Empty id = a new item. */}
+                  <input type="hidden" name="actionId" value={r.id ?? ""} />
+                  <input type="hidden" name="actionLevel" value={r.level} />
+                  {r.level === 1 && <span aria-hidden className="pt-2 text-stone-400">↳</span>}
+                  <AutoTextarea
+                    singleLine
+                    rows={1}
+                    name="actionText"
+                    aria-label={label}
+                    defaultValue={r.text ?? ""}
+                    placeholder={
+                      r.level === 1
+                        ? "Sub-item, for example: find the shelter's intake hours"
+                        : isNote ? "For example: update the resource list" : "For example: call the shelter about Alex's bed"
+                    }
+                    maxLength={500}
+                    className={`${inputClass} min-w-[12rem] flex-1 basis-64 ${r.done ? "text-stone-500 line-through" : ""}`}
+                  />
+                  <label className="flex items-center gap-1 pt-2 text-xs text-stone-600">
+                    Due
+                    <input name="actionDue" type="date" defaultValue={r.dueDate ?? ""} aria-label={`Due date for ${label.toLowerCase()}`} className={`${inputClass} w-40`} />
+                  </label>
+                  {r.done && <span className="pt-3 text-xs text-emerald-700">Done</span>}
+                  {(rows.length > 1 || r.level === 1) && (
+                    <button
+                      type="button"
+                      className={`${smallButtonClass} mt-1.5`}
+                      onClick={() => setRows((rs) => removeRow(rs, r.key))}
+                      aria-label={`Remove ${label.toLowerCase()}${subCount ? " and its sub-items" : ""}`}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                {lastOfGroup && groupSubs < MAX_SUB_ITEMS && (
+                  <button
+                    type="button"
+                    className={`mt-1 text-xs font-medium text-brand-700 hover:underline ${r.level === 1 ? "ml-5" : "ml-1"}`}
+                    onClick={() => setRows((rs) => addSubRow(rs, parentKey, nextId.current++))}
+                    aria-label={`Add a sub-item to action item ${top}`}
+                  >
+                    + Sub-item
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
-        {rows.length < MAX_ACTIONS && (
-          <button type="button" className={`${smallButtonClass} mt-2`} onClick={() => setRows((rs) => [...rs, { key: nextId.current++ }])}>
+        {rows.filter((x) => x.level === 0).length < MAX_ACTIONS && (
+          <button type="button" className={`${smallButtonClass} mt-3`} onClick={() => setRows((rs) => [...rs, { key: nextId.current++, level: 0 }])}>
             + Add another action item
           </button>
         )}

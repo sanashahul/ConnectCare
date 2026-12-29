@@ -39,8 +39,8 @@ test("blank action rows are skipped and due dates stay with their row", () => {
   );
   assert.ok(parsed.success);
   assert.deepEqual(parsed.data.actions, [
-    { id: null, text: "Call the shelter", dueDate: "2026-12-28" },
-    { id: null, text: "Update care plans", dueDate: null },
+    { id: null, text: "Call the shelter", dueDate: "2026-12-28", subItems: [] },
+    { id: null, text: "Update care plans", dueDate: null, subItems: [] },
   ]);
 });
 
@@ -57,12 +57,12 @@ test("open action items: not done, soonest due first, undated last", () => {
       id: "a",
       checkInDate: "2026-12-21",
       actions: [
-        { id: "1", text: "No date", dueDate: null, doneAt: null, doneBy: null },
-        { id: "2", text: "Done already", dueDate: "2026-12-01", doneAt: new Date(), doneBy: "S" },
-        { id: "3", text: "Later", dueDate: "2027-01-10", doneAt: null, doneBy: null },
+        { id: "1", text: "No date", dueDate: null, doneAt: null, doneBy: null, subItems: [] },
+        { id: "2", text: "Done already", dueDate: "2026-12-01", doneAt: new Date(), doneBy: "S", subItems: [] },
+        { id: "3", text: "Later", dueDate: "2027-01-10", doneAt: null, doneBy: null, subItems: [] },
       ],
     },
-    { ...base, id: "b", checkInDate: "2026-12-14", actions: [{ id: "4", text: "Sooner", dueDate: "2026-12-24", doneAt: null, doneBy: null }] },
+    { ...base, id: "b", checkInDate: "2026-12-14", actions: [{ id: "4", text: "Sooner", dueDate: "2026-12-24", doneAt: null, doneBy: null, subItems: [] }] },
   ];
   assert.deepEqual(openActions(checkIns).map((a) => a.text), ["Sooner", "Later", "No date"]);
   assert.equal(openActions(checkIns)[0].checkInDate, "2026-12-14");
@@ -109,8 +109,49 @@ test("editing: saved item ids stay with their row; junk ids count as new items",
   );
   assert.ok(parsed.success);
   assert.deepEqual(parsed.data.actions, [
-    { id: SAVED, text: "Call the shelter (updated)", dueDate: "2026-12-30" },
-    { id: null, text: "A new item", dueDate: null },
-    { id: null, text: "Another new item", dueDate: null },
+    { id: SAVED, text: "Call the shelter (updated)", dueDate: "2026-12-30", subItems: [] },
+    { id: null, text: "A new item", dueDate: null, subItems: [] },
+    { id: null, text: "Another new item", dueDate: null, subItems: [] },
   ]);
+});
+
+test("sub-items: level 1 rows belong to the action item above; blank sub-items are skipped", () => {
+  const parsed = readCheckInForm(
+    form([
+      ["checkInDate", "2026-12-21"],
+      ["notes", "x"],
+      ["actionId", ""], ["actionLevel", "0"], ["actionText", "Find Alex a bed"], ["actionDue", "2027-01-05"],
+      ["actionId", ""], ["actionLevel", "1"], ["actionText", "Call Here4You"], ["actionDue", "2027-01-02"],
+      ["actionId", ""], ["actionLevel", "1"], ["actionText", "  "], ["actionDue", ""],
+      ["actionId", ""], ["actionLevel", "1"], ["actionText", "Ask about pets"], ["actionDue", ""],
+      ["actionId", ""], ["actionLevel", "0"], ["actionText", "Update care plans"], ["actionDue", ""],
+    ]),
+  );
+  assert.ok(parsed.success);
+  assert.deepEqual(parsed.data.actions, [
+    {
+      id: null,
+      text: "Find Alex a bed",
+      dueDate: "2027-01-05",
+      subItems: [
+        { id: null, text: "Call Here4You", dueDate: "2027-01-02" },
+        { id: null, text: "Ask about pets", dueDate: null },
+      ],
+    },
+    { id: null, text: "Update care plans", dueDate: null, subItems: [] },
+  ]);
+});
+
+test("sub-items need a named action item, and are capped per item", () => {
+  const orphan = readCheckInForm(
+    form([
+      ["checkInDate", "2026-12-21"], ["notes", "x"],
+      ["actionId", ""], ["actionLevel", "0"], ["actionText", " "], ["actionDue", ""],
+      ["actionId", ""], ["actionLevel", "1"], ["actionText", "A sub-item"], ["actionDue", ""],
+    ]),
+  );
+  assert.equal(orphan.success, false);
+  const rows: [string, string][] = [["checkInDate", "2026-12-21"], ["notes", "x"], ["actionId", ""], ["actionLevel", "0"], ["actionText", "Item"], ["actionDue", ""]];
+  for (let i = 0; i < 11; i++) rows.push(["actionId", ""], ["actionLevel", "1"], ["actionText", `Sub ${i}`], ["actionDue", ""]);
+  assert.equal(readCheckInForm(form(rows)).success, false);
 });

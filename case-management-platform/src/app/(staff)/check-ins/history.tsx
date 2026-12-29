@@ -18,7 +18,7 @@ function Diff({ before, after }: { before: string; after: string }) {
   );
 }
 
-const actionLabel = (a: NoteSnapshot["actions"][number]) => `${a.text}${a.dueDate ? ` (due ${formatDate(a.dueDate)})` : ""}`;
+const actionLabel = (a: { text: string; dueDate: string | null }) => `${a.text}${a.dueDate ? ` (due ${formatDate(a.dueDate)})` : ""}`;
 const who = (s: NoteSnapshot) => s.memberName ?? "Supervisors only";
 
 /** The original note and every edit since, with what each edit changed. Supervisors only. */
@@ -42,7 +42,14 @@ export function NoteHistory({ c }: { c: CheckIn }) {
               </p>
               <p className="mt-1 whitespace-pre-wrap rounded border border-stone-200 bg-white p-2 text-sm text-stone-800">{e.snapshot.notes}</p>
               {e.snapshot.actions.length > 0 && (
-                <ul className="mt-1 list-disc pl-5 text-stone-700">{e.snapshot.actions.map((a, k) => <li key={k}>{actionLabel(a)}</li>)}</ul>
+                <ul className="mt-1 list-disc pl-5 text-stone-700">{e.snapshot.actions.map((a, k) => (
+                  <li key={k}>
+                    {actionLabel(a)}
+                    {(a.subItems ?? []).length > 0 && (
+                      <ul className="list-[circle] pl-5">{(a.subItems ?? []).map((x, j) => <li key={j}>{actionLabel(x)}</li>)}</ul>
+                    )}
+                  </li>
+                ))}</ul>
               )}
             </li>
           ) : (
