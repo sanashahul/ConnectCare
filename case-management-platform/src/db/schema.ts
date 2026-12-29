@@ -1,17 +1,4 @@
-import {
-  bigserial,
-  boolean,
-  date,
-  index,
-  integer,
-  jsonb,
-  pgEnum,
-  pgTable,
-  primaryKey,
-  text,
-  timestamp,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { bigserial, boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 // Columns ending in "Enc" hold AES-256-GCM ciphertext (see src/lib/crypto.ts).
 // Everything identifying or narrative about a client lives in an Enc column.
@@ -342,6 +329,11 @@ export const checkInActions = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     checkInId: uuid("check_in_id").notNull().references(() => checkIns.id, { onDelete: "cascade" }),
+    // Set for a sub-item: the action item it belongs to (one level only). Deleting the
+    // action item deletes its sub-items.
+    parentId: uuid("parent_id").references((): AnyPgColumn => checkInActions.id, { onDelete: "cascade" }),
+    // Order as entered (items saved in one go share a timestamp).
+    position: integer("position").notNull().default(0),
     // Same as the check-in's memberId (null for a supervisor note), so a case manager's open items are one lookup.
     memberId: uuid("member_id").references(() => users.id, { onDelete: "cascade" }),
     textEnc: text("text_enc").notNull(),

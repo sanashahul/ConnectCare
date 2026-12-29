@@ -8,8 +8,19 @@ export type NoteSnapshot = {
   notes: string;
   memberId: string | null;
   memberName: string | null;
-  actions: { text: string; dueDate: string | null }[];
+  // subItems: missing in versions saved before sub-items existed.
+  actions: { text: string; dueDate: string | null; subItems?: { text: string; dueDate: string | null }[] }[];
 };
+
+type FlatItem = { text: string; dueDate: string | null };
+
+/** Action items and sub-items as one list; a sub-item reads "Action item › sub-item". */
+export function flattenActions(s: NoteSnapshot): FlatItem[] {
+  return s.actions.flatMap((a) => [
+    { text: a.text, dueDate: a.dueDate },
+    ...(a.subItems ?? []).map((x) => ({ text: `${a.text} › ${x.text}`, dueDate: x.dueDate })),
+  ]);
+}
 
 /** One saved edit: the note before it, plus who made the edit and when. */
 export type NoteVersion = { editedAt: Date; editedBy: string; before: NoteSnapshot };
@@ -34,7 +45,7 @@ export function formatDateTime(d: Date): string {
   return `${s} PT`;
 }
 
-const actionKey = (a: { text: string; dueDate: string | null }) => `${a.text}\u0000${a.dueDate ?? ""}`;
+const actionKey = (a: FlatItem) => `${a.text}\u0000${a.dueDate ?? ""}`;
 
 /** Names of the parts that differ between two versions, in display order. */
 export function changedFields(before: NoteSnapshot, after: NoteSnapshot): string[] {
@@ -43,19 +54,21 @@ export function changedFields(before: NoteSnapshot, after: NoteSnapshot): string
   if ((before.memberId ?? null) !== (after.memberId ?? null)) out.push("Care coordinator");
   if ((before.topic ?? "") !== (after.topic ?? "")) out.push("Topic");
   if (before.notes !== after.notes) out.push("Notes");
-  if (before.actions.map(actionKey).join("\u0001") !== after.actions.map(actionKey).join("\u0001")) out.push("Action items");
+  if (flattenActions(before).map(actionKey).join("\u0001") !== flattenActions(after).map(actionKey).join("\u0001")) out.push("Action items");
   return out;
 }
 
 /** Action items that were removed or added by an edit (a reworded item shows as both). */
 export function actionChanges(before: NoteSnapshot, after: NoteSnapshot) {
-  const count = (list: NoteSnapshot["actions"]) => {
+  const count = (list: FlatItem[]) => {
     const m = new Map<string, number>();
     for (const a of list) m.set(actionKey(a), (m.get(actionKey(a)) ?? 0) + 1);
     return m;
   };
-  const left = count(after.actions);
-  const removed = before.actions.filter((a) => {
+  const beforeItems = flattenActions(before);
+  const afterItems = flattenActions(after);
+  const left = count(afterItems);
+  const removed = beforeItems.filter((a) => {
     const n = left.get(actionKey(a)) ?? 0;
     if (n > 0) {
       left.set(actionKey(a), n - 1);
@@ -63,8 +76,8 @@ export function actionChanges(before: NoteSnapshot, after: NoteSnapshot) {
     }
     return true;
   });
-  const right = count(before.actions);
-  const added = after.actions.filter((a) => {
+  const right = count(beforeItems);
+  const added = afterItems.filter((a) => {
     const n = right.get(actionKey(a)) ?? 0;
     if (n > 0) {
       right.set(actionKey(a), n - 1);

@@ -69,3 +69,11 @@ test("buildHistory: the first saved version is the original; each edit runs to t
 test("times are shown in Pacific time", () => {
   assert.equal(formatDateTime(new Date("2026-12-29T23:04:00Z")), "Dec 29, 2026, 3:04 PM PT");
 });
+
+test("sub-item changes count as action item changes and read 'Item › sub-item'", () => {
+  const withSub = { ...base, actions: [{ text: "Call the shelter", dueDate: null, subItems: [{ text: "Ask about beds", dueDate: null }] }] };
+  // Versions saved before sub-items existed have no subItems field.
+  assert.deepEqual(changedFields(base, { ...base, actions: [{ text: "Call the shelter", dueDate: null, subItems: [] }] }), []);
+  assert.deepEqual(changedFields(base, withSub), ["Action items"]);
+  assert.deepEqual(actionChanges(base, withSub), { removed: [], added: [{ text: "Call the shelter › Ask about beds", dueDate: null }] });
+});

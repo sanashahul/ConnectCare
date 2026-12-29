@@ -5,7 +5,7 @@ import { db, schema } from "@/db";
 import { decryptJson, decryptString } from "./crypto";
 import type { NoteSnapshot, NoteVersion } from "./note-history";
 import type { Actor } from "./access";
-import { MAX_ACTIONS } from "./check-in-limits";
+import { MAX_ACTIONS, MAX_SUB_ITEMS } from "./check-in-limits";
 
 // Supervisor check-ins with a case manager: what was discussed and the next action items.
 // The same records, with no case manager (memberId null), are supervisor notes: meetings
@@ -23,39 +23,63 @@ export const canCompleteAction = canViewCheckIns;
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const ItemSchema = z.object({
+  // A saved item's id when editing; null for a new item.
+  id: z.string().optional().transform((v) => (v && UUID.test(v) ? v : null)),
+  text: z.string().trim().max(500, "An action item is too long (500 characters max)."),
+  dueDate: z.string().optional().transform((v) => (v && isoDate.test(v) ? v : null)),
+});
+
 export const CheckInSchema = z.object({
   checkInDate: z.string().regex(isoDate, "Pick a date."),
   topic: z.string().trim().max(200, "The topic is too long (200 characters max).").transform((v) => v || null),
   notes: z.string().trim().min(1, "Write your notes.").max(10_000, "The notes are too long."),
   actions: z
     .array(
-      z.object({
-        // A saved item's id when editing; null for a new item.
-        id: z.string().optional().transform((v) => (v && UUID.test(v) ? v : null)),
-        text: z.string().trim().max(500, "An action item is too long (500 characters max)."),
-        dueDate: z.string().optional().transform((v) => (v && isoDate.test(v) ? v : null)),
+      ItemSchema.extend({
+        subItems: z
+          .array(ItemSchema)
+          .max(MAX_SUB_ITEMS, `Up to ${MAX_SUB_ITEMS} sub-items per action item.`)
+          .transform((rows) => rows.filter((r) => r.text.length > 0)),
       }),
     )
     .max(MAX_ACTIONS, `Up to ${MAX_ACTIONS} action items.`)
+    .superRefine((rows, ctx) => {
+      if (rows.some((r) => r.text.length === 0 && r.subItems.some((s) => s.text.trim().length > 0))) {
+        ctx.addIssue({ code: "custom", message: "An action item with sub-items needs its own text." });
+      }
+    })
     // Rows left blank are ignored.
     .transform((rows) => rows.filter((r) => r.text.length > 0)),
 });
 export type CheckInInput = z.infer<typeof CheckInSchema>;
 
-/** Reads the form: notes plus repeated actionId / actionText / actionDue fields, one set per row. */
+/**
+ * Reads the form: notes plus one actionId / actionText / actionDue / actionLevel set per
+ * row. Level "1" rows are sub-items of the closest action item above them.
+ */
 export function readCheckInForm(form: FormData) {
   const ids = form.getAll("actionId").map(String);
   const texts = form.getAll("actionText").map(String);
   const dues = form.getAll("actionDue").map(String);
+  const levels = form.getAll("actionLevel").map(String);
+  const actions: { id?: string; text: string; dueDate?: string; subItems: { id?: string; text: string; dueDate?: string }[] }[] = [];
+  texts.forEach((text, i) => {
+    const row = { id: ids[i], text, dueDate: dues[i] };
+    const parent = actions[actions.length - 1];
+    if (levels[i] === "1" && parent) parent.subItems.push(row);
+    else actions.push({ ...row, subItems: [] });
+  });
   return CheckInSchema.safeParse({
     checkInDate: form.get("checkInDate"),
     topic: form.get("topic") ?? "",
     notes: form.get("notes") ?? "",
-    actions: texts.map((text, i) => ({ id: ids[i], text, dueDate: dues[i] })),
+    actions,
   });
 }
 
-export type CheckInAction = { id: string; text: string; dueDate: string | null; doneAt: Date | null; doneBy: string | null };
+export type CheckInSubItem = { id: string; text: string; dueDate: string | null; doneAt: Date | null; doneBy: string | null };
+export type CheckInAction = CheckInSubItem & { subItems: CheckInSubItem[] };
 export type CheckIn = {
   id: string;
   checkInDate: string;
@@ -97,11 +121,20 @@ export async function loadCheckIns(memberId: string | null | "all", { withHistor
     .from(schema.checkInActions)
     .leftJoin(schema.users, eq(schema.checkInActions.doneById, schema.users.id))
     .where(inArray(schema.checkInActions.checkInId, rows.map((r) => r.c.id)))
-    .orderBy(asc(schema.checkInActions.createdAt));
+    .orderBy(asc(schema.checkInActions.position), asc(schema.checkInActions.createdAt));
   const byCheckIn = new Map<string, CheckInAction[]>();
-  for (const { a, doneBy } of actionRows) {
+  const byId = new Map<string, CheckInAction>();
+  // Action items first, then their sub-items.
+  for (const { a, doneBy } of [...actionRows].sort((x, y) => Number(!!x.a.parentId) - Number(!!y.a.parentId))) {
+    const item = { id: a.id, text: decryptString(a.textEnc), dueDate: a.dueDate, doneAt: a.doneAt, doneBy };
+    if (a.parentId) {
+      byId.get(a.parentId)?.subItems.push(item);
+      continue;
+    }
+    const full = { ...item, subItems: [] };
+    byId.set(a.id, full);
     const list = byCheckIn.get(a.checkInId) ?? [];
-    list.push({ id: a.id, text: decryptString(a.textEnc), dueDate: a.dueDate, doneAt: a.doneAt, doneBy });
+    list.push(full);
     byCheckIn.set(a.checkInId, list);
   }
   // Edit history is for supervisors only: an earlier version may hold text that was
@@ -152,6 +185,10 @@ export function snapshotOf(c: CheckIn): NoteSnapshot {
     notes: c.notes,
     memberId: c.memberId,
     memberName: c.memberName,
-    actions: c.actions.map((a) => ({ text: a.text, dueDate: a.dueDate })),
+    actions: c.actions.map((a) => ({
+      text: a.text,
+      dueDate: a.dueDate,
+      subItems: a.subItems.map((s) => ({ text: s.text, dueDate: s.dueDate })),
+    })),
   };
 }

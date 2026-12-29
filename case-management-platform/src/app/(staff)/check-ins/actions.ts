@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { requireSupervisor, requireUser } from "@/lib/auth";
-import { canCompleteAction, readCheckInForm } from "@/lib/check-ins";
+import { canCompleteAction, readCheckInForm, type CheckInInput } from "@/lib/check-ins";
 import { decryptString, encryptJson, encryptString } from "@/lib/crypto";
 import { changedFields, type NoteSnapshot } from "@/lib/note-history";
 
@@ -19,6 +19,58 @@ function refresh(memberId: string | null) {
   if (memberId === null) return;
   revalidatePath(`/team/${memberId}`);
   revalidatePath("/dashboard");
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type ActionInput = CheckInInput["actions"];
+
+/**
+ * Writes a note's action items and sub-items in the order given. Saved items (matched by
+ * id, and for a sub-item by staying under the same action item) are updated and keep
+ * their done status; the rest of the saved items are deleted; rows without a match are
+ * added. For a new note `existing` is empty, so everything is added.
+ */
+async function syncActions(
+  tx: Tx,
+  checkInId: string,
+  memberId: string | null,
+  actions: ActionInput,
+  existing: { id: string; parentId: string | null }[],
+) {
+  const parentOf = new Map(existing.map((e) => [e.id, e.parentId]));
+  const isSavedTop = (id: string | null) => !!id && parentOf.has(id) && parentOf.get(id) === null;
+  const kept = new Set<string>();
+  for (const a of actions) {
+    if (!isSavedTop(a.id)) continue;
+    kept.add(a.id!);
+    for (const s of a.subItems) if (s.id && parentOf.get(s.id) === a.id) kept.add(s.id);
+  }
+  const removed = existing.map((e) => e.id).filter((id) => !kept.has(id));
+  if (removed.length) await tx.delete(schema.checkInActions).where(inArray(schema.checkInActions.id, removed));
+
+  let position = 0;
+  let added = 0;
+  const write = async (item: { id: string | null; text: string; dueDate: string | null }, parentId: string | null) => {
+    position++;
+    if (item.id && kept.has(item.id)) {
+      await tx
+        .update(schema.checkInActions)
+        .set({ textEnc: encryptString(item.text), dueDate: item.dueDate, memberId, position })
+        .where(and(eq(schema.checkInActions.id, item.id), eq(schema.checkInActions.checkInId, checkInId)));
+      return item.id;
+    }
+    added++;
+    const [row] = await tx
+      .insert(schema.checkInActions)
+      .values({ checkInId, parentId, memberId, position, textEnc: encryptString(item.text), dueDate: item.dueDate })
+      .returning({ id: schema.checkInActions.id });
+    return row.id;
+  };
+  for (const a of actions) {
+    const parentId = await write(a, null);
+    for (const s of a.subItems) await write(s, parentId);
+  }
+  return { added, removed: removed.length };
 }
 
 /** Saves a check-in with a case manager (memberId) or a supervisor-only note (null). */
@@ -43,11 +95,7 @@ async function saveNote(memberId: string | null, form: FormData): Promise<CheckI
         notesEnc: encryptString(d.notes),
       })
       .returning({ id: schema.checkIns.id });
-    if (d.actions.length) {
-      await tx.insert(schema.checkInActions).values(
-        d.actions.map((a) => ({ checkInId: row.id, memberId, textEnc: encryptString(a.text), dueDate: a.dueDate })),
-      );
-    }
+    await syncActions(tx, row.id, memberId, d.actions, []);
   });
   await audit({
     userId: user.id,
@@ -106,14 +154,20 @@ export async function updateCheckIn(checkInId: string, _: CheckInState, form: Fo
     .select()
     .from(schema.checkInActions)
     .where(eq(schema.checkInActions.checkInId, checkInId))
-    .orderBy(asc(schema.checkInActions.createdAt));
+    .orderBy(asc(schema.checkInActions.position), asc(schema.checkInActions.createdAt));
   const before: NoteSnapshot = {
     checkInDate: row.checkInDate,
     topic: row.topicEnc ? decryptString(row.topicEnc) : null,
     notes: decryptString(row.notesEnc),
     memberId: row.memberId,
     memberName: await memberName(row.memberId),
-    actions: savedActions.map((a) => ({ text: decryptString(a.textEnc), dueDate: a.dueDate })),
+    actions: savedActions
+      .filter((a) => !a.parentId)
+      .map((a) => ({
+        text: decryptString(a.textEnc),
+        dueDate: a.dueDate,
+        subItems: savedActions.filter((x) => x.parentId === a.id).map((x) => ({ text: decryptString(x.textEnc), dueDate: x.dueDate })),
+      })),
   };
   const after: NoteSnapshot = {
     checkInDate: d.checkInDate,
@@ -121,7 +175,11 @@ export async function updateCheckIn(checkInId: string, _: CheckInState, form: Fo
     notes: d.notes,
     memberId,
     memberName: memberId === row.memberId ? before.memberName : await memberName(memberId),
-    actions: d.actions.map((a) => ({ text: a.text, dueDate: a.dueDate })),
+    actions: d.actions.map((a) => ({
+      text: a.text,
+      dueDate: a.dueDate,
+      subItems: a.subItems.map((x) => ({ text: x.text, dueDate: x.dueDate })),
+    })),
   };
   const changed = changedFields(before, after);
   // Nothing changed: no new version, no "edited" mark.
@@ -139,29 +197,13 @@ export async function updateCheckIn(checkInId: string, _: CheckInState, form: Fo
         editedAt: new Date(),
       })
       .where(eq(schema.checkIns.id, checkInId));
-    const existing = await tx
-      .select({ id: schema.checkInActions.id })
-      .from(schema.checkInActions)
-      .where(eq(schema.checkInActions.checkInId, checkInId));
-    const existingIds = new Set(existing.map((a) => a.id));
-    // Only ids that really belong to this note count as saved items.
-    const kept = d.actions.filter((a) => a.id && existingIds.has(a.id));
-    const added = d.actions.filter((a) => !a.id || !existingIds.has(a.id));
-    const keptIds = new Set(kept.map((a) => a.id!));
-    const removed = [...existingIds].filter((id) => !keptIds.has(id));
-    if (removed.length) await tx.delete(schema.checkInActions).where(inArray(schema.checkInActions.id, removed));
-    for (const a of kept) {
-      await tx
-        .update(schema.checkInActions)
-        .set({ textEnc: encryptString(a.text), dueDate: a.dueDate, memberId })
-        .where(and(eq(schema.checkInActions.id, a.id!), eq(schema.checkInActions.checkInId, checkInId)));
-    }
-    if (added.length) {
-      await tx.insert(schema.checkInActions).values(
-        added.map((a) => ({ checkInId, memberId, textEnc: encryptString(a.text), dueDate: a.dueDate })),
-      );
-    }
-    return { added: added.length, removed: removed.length };
+    return syncActions(
+      tx,
+      checkInId,
+      memberId,
+      d.actions,
+      savedActions.map((x) => ({ id: x.id, parentId: x.parentId })),
+    );
   });
 
   await audit({

@@ -1,5 +1,5 @@
 import { EmptyState, formatDate } from "@/components/ui";
-import { openActions, type CheckIn, type CheckInAction } from "@/lib/check-ins";
+import { openActions, type CheckIn, type CheckInAction, type CheckInSubItem } from "@/lib/check-ins";
 import { deleteCheckIn, updateCheckIn } from "./actions";
 import { ActionCheckbox, EditNote } from "./forms";
 import { NoteHistory } from "./history";
@@ -7,16 +7,20 @@ import { formatDateTime } from "@/lib/note-history";
 
 type Kind = "check-in" | "note";
 
+/** An action item with its checkbox, and its sub-items (each with a checkbox) under it. */
 function ActionLine({ a, today, from, withName, kind = "check-in" }: {
-  a: CheckInAction;
+  a: CheckInAction | CheckInSubItem;
   today: string;
   from?: string;
   withName?: string | null;
   kind?: Kind;
 }) {
   const overdue = !a.doneAt && a.dueDate && a.dueDate < today;
+  const subs = "subItems" in a ? a.subItems : [];
+  const subsDone = subs.filter((s) => s.doneAt).length;
   return (
-    <li className="flex items-start gap-2 text-sm">
+    <li className="text-sm">
+      <div className="flex items-start gap-2">
       <ActionCheckbox id={a.id} done={!!a.doneAt} label={`Done: ${a.text}`} />
       <span className={`min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] ${a.doneAt ? "text-stone-500 line-through" : "text-stone-900"}`}>
         {a.text}
@@ -27,7 +31,16 @@ function ActionLine({ a, today, from, withName, kind = "check-in" }: {
         )}
         {from && <span className="ml-2 text-xs text-stone-500">from {formatDate(from)} {kind}{withName ? ` with ${withName}` : ""}</span>}
         {a.doneAt && a.doneBy && <span className="ml-2 text-xs no-underline">done by {a.doneBy}</span>}
+        {subs.length > 0 && (
+          <span className={`ml-2 text-xs ${a.doneAt ? "" : "text-stone-500"}`}>{subsDone} of {subs.length} sub-items done</span>
+        )}
       </span>
+      </div>
+      {subs.length > 0 && (
+        <ul className="ml-6 mt-1.5 space-y-1.5 border-l-2 border-stone-200 pl-3" aria-label={`Sub-items of ${a.text}`}>
+          {subs.map((s) => <ActionLine key={s.id} a={s} today={today} />)}
+        </ul>
+      )}
     </li>
   );
 }
@@ -117,7 +130,13 @@ export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check
                   topic: c.topic,
                   notes: c.notes,
                   memberId: c.memberId,
-                  actions: c.actions.map((a) => ({ id: a.id, text: a.text, dueDate: a.dueDate, done: !!a.doneAt })),
+                  actions: c.actions.map((a) => ({
+                    id: a.id,
+                    text: a.text,
+                    dueDate: a.dueDate,
+                    done: !!a.doneAt,
+                    subItems: a.subItems.map((s) => ({ id: s.id, text: s.text, dueDate: s.dueDate, done: !!s.doneAt })),
+                  })),
                 }}
               >
                 <NoteBody c={c} today={today} />
