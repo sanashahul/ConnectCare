@@ -18,7 +18,7 @@ function ActionLine({ a, today, from, withName, kind = "check-in" }: {
   return (
     <li className="flex items-start gap-2 text-sm">
       <ActionCheckbox id={a.id} done={!!a.doneAt} label={`Done: ${a.text}`} />
-      <span className={a.doneAt ? "text-stone-500 line-through" : "text-stone-900"}>
+      <span className={`min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] ${a.doneAt ? "text-stone-500 line-through" : "text-stone-900"}`}>
         {a.text}
         {a.dueDate && (
           <span className={`ml-2 text-xs ${overdue ? "font-semibold text-red-700" : "text-stone-500"}`}>
@@ -52,7 +52,7 @@ export function OpenActionItems({ checkIns, today, kind = "check-in", showWith =
 function NoteBody({ c, today }: { c: CheckIn; today: string }) {
   return (
     <>
-      <p className="mt-2 whitespace-pre-wrap text-sm text-stone-800">{c.notes}</p>
+      <p className="mt-3 max-w-prose whitespace-pre-wrap text-[15px] leading-relaxed text-stone-800 [overflow-wrap:anywhere]">{c.notes}</p>
       {c.actions.length > 0 && (
         <>
           <h4 className="mt-3 text-xs font-semibold uppercase tracking-wide text-stone-500">Next action items</h4>
@@ -83,22 +83,30 @@ export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check
   return (
     <ol className="divide-y divide-stone-200">
       {shown.map((c, i) => (
-        <li key={c.id} className="py-3 first:pt-0">
-          <details open={i === 0}>
-            <summary className="cursor-pointer text-sm">
-              <span className="font-semibold text-stone-900">{formatDate(c.checkInDate)}</span>
-              {c.topic && <span className="font-semibold text-stone-900">: {c.topic}</span>}
-              {showWith && (
-                <span className={c.memberName ? "text-brand-800" : "text-stone-500"}>
-                  {" · "}{c.memberName ? `with ${c.memberName}` : "supervisors only"}
+        <li key={c.id} className="py-4 first:pt-0 last:pb-0">
+          {/* The newest few start open; click a title to open or close a note. */}
+          <details open={i < 3} className="group">
+            <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+              <span className="flex items-start gap-2">
+                <span aria-hidden className="mt-0.5 text-stone-400 transition-transform group-open:rotate-90">▸</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-stone-900 [overflow-wrap:anywhere]">
+                    {formatDate(c.checkInDate)}{c.topic ? `: ${c.topic}` : ""}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-stone-500">
+                    {showWith && (
+                      <span className={c.memberName ? "font-medium text-brand-800" : ""}>
+                        {c.memberName ? `With ${c.memberName}` : "Supervisors only"}{" · "}
+                      </span>
+                    )}
+                    by {c.authorName}
+                    {c.editedAt && <> · edited {formatDateTime(c.editedAt)}</>}
+                    {c.actions.length > 0 && <> · {c.actions.filter((a) => a.doneAt).length} of {c.actions.length} action items done</>}
+                  </span>
                 </span>
-              )}
-              <span className="text-stone-500"> · by {c.authorName}</span>
-              {c.editedAt && <span className="text-stone-500"> · edited {formatDateTime(c.editedAt)}</span>}
-              {c.actions.length > 0 && (
-                <span className="text-stone-500"> · {c.actions.filter((a) => a.doneAt).length} of {c.actions.length} action items done</span>
-              )}
+              </span>
             </summary>
+            <div className="pl-5">
             {c.authorId === viewerId ? (
               <EditNote
                 action={updateCheckIn.bind(null, c.id)}
@@ -128,6 +136,7 @@ export function CheckInHistory({ checkIns, today, viewerId, limit, kind = "check
                 </form>
               </details>
             )}
+            </div>
           </details>
         </li>
       ))}
